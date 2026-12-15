@@ -3251,16 +3251,13 @@ Creature* Player::FindNearestInteractableNpcWithFlag(uint32 npcFlags) const
     return pCreature;
 }
 
-Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask) const
+Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask, bool* outOfRange) const
 {
-    // some basic checks
-    if (!guid || !IsInWorld() || IsTaxiFlying())
-        return nullptr;
+    Creature* pCreature = nullptr;
+    if (guid && IsInWorld() && !IsTaxiFlying())
+        pCreature = GetMap()->GetAnyTypeCreature(guid);
 
-    // exist (we need look pets also for some interaction (quest/etc)
-    Creature *pCreature = GetMap()->GetAnyTypeCreature(guid);
-
-    return CanInteractWithNPC(pCreature, npcflagmask) ? pCreature : nullptr;
+    return CanInteractWithNPC(pCreature, npcflagmask, outOfRange) ? pCreature : nullptr;
 }
 
 void Player::RecallPvPGear()
@@ -3307,8 +3304,11 @@ void Player::RecallPvPGear()
     }
 }
 
-bool Player::CanInteractWithNPC(Creature const* pCreature, uint32 npcflagmask) const
+bool Player::CanInteractWithNPC(Creature const* pCreature, uint32 npcflagmask, bool* outOfRange) const
 {
+    if (outOfRange)
+        *outOfRange = false;
+
     if (!pCreature)
         return false;
 
@@ -3362,9 +3362,12 @@ bool Player::CanInteractWithNPC(Creature const* pCreature, uint32 npcflagmask) c
                 if (faction->reputationListID >= 0 && GetReputationMgr().GetRank(faction) <= REP_UNFRIENDLY)
                     return false;
 
-    // not too far
     if (!pCreature->IsWithinDistInMap(this, INTERACTION_DISTANCE))
+    {
+        if (outOfRange)
+            *outOfRange = true;
         return false;
+    }
 
     return true;
 }
