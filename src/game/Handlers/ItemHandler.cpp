@@ -33,6 +33,8 @@
 #include "scriptPCH.h"
 #include "miscellaneous/feature_transmog.h"
 
+#include <cmath>
+
 void WorldSession::HandleSplitItemOpcode(WorldPacket & recv_data)
 {
     //DEBUG_LOG("WORLD: CMSG_SPLIT_ITEM");
@@ -631,7 +633,7 @@ void WorldSession::HandleSellItemOpcode(WorldPacket & recv_data)
         return;
     }
 
-    uint32 money = pProto->SellPrice * count;
+    double salePrice = static_cast<double>(pProto->SellPrice) * count;
 
     for (auto i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
     {
@@ -642,10 +644,26 @@ void WorldSession::HandleSellItemOpcode(WorldPacket & recv_data)
         if (spell.SpellId != 0 && spell.SpellCharges < 0)
         {
             auto const multiplier = static_cast<float>(pItem->GetSpellCharges(i)) / spell.SpellCharges;
-            money *= multiplier;
+            salePrice = std::trunc(static_cast<float>(salePrice) * multiplier);
             break;
         }
     }
+
+    if (salePrice < 0.0)
+    {
+        _player->SendSellError(SELL_ERR_CANT_SELL_ITEM, pCreature, itemGuid, 0);
+        return;
+    }
+
+    if (_player->GetMoney() + salePrice > MAX_MONEY_AMOUNT)
+    {
+        // Complete the client's pending sale without a built-in error message.
+        _player->SendSellError(SELL_ERR_UNK, pCreature, itemGuid, 0);
+        SendNotification("Selling this item would exceed the gold limit.");
+        return;
+    }
+
+    uint32 const money = static_cast<uint32>(salePrice);
 
     if (count < pItem->GetCount())              // need split items
     {
