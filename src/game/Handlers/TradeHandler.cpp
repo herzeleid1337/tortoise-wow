@@ -343,6 +343,15 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
         his_trade->SetAccepted(false, true);
         return;
     }
+
+    int64 const myFinalMoney = int64(_player->GetMoney()) - my_trade->GetMoney() + his_trade->GetMoney();
+    int64 const hisFinalMoney = int64(trader->GetMoney()) - his_trade->GetMoney() + my_trade->GetMoney();
+    if (myFinalMoney > MAX_MONEY_AMOUNT || hisFinalMoney > MAX_MONEY_AMOUNT)
+    {
+        _player->TradeCancel(true);
+        return;
+    }
+
     if (!sWorld.getConfig(CONFIG_BOOL_GM_ALLOW_TRADES) &&
             (trader->GetSession()->GetSecurity() > SEC_PLAYER ||
             GetSecurity() > SEC_PLAYER))
