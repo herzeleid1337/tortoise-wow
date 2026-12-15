@@ -3767,7 +3767,7 @@ void Spell::cancel()
 
 void Spell::cast(bool skipCheck)
 {
-    if (m_spellInfo->Id <= 0 || m_spellInfo->Id > MAX_SPELL_ID)
+    if (m_spellInfo->Id == 0)
         return;
 
     SpellEntry const* spellInfo = sSpellMgr.GetSpellEntry(m_spellInfo->Id);
