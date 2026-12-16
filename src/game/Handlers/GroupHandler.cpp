@@ -406,7 +406,9 @@ void WorldSession::HandleLootMethodOpcode(WorldPacket & recv_data)
         return;
     /********************/
 
-    // everything is fine, do it
+    if (lootMethod == MASTER_LOOT && !group->IsMember(lootMaster))
+        return;
+
     group->SetLootMethod((LootMethod)lootMethod);
     group->SetLooterGuid(lootMaster);
     group->SetLootThreshold((ItemQualities)lootThreshold);
