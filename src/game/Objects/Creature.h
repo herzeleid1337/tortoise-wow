@@ -751,6 +751,8 @@ class Creature : public Unit
         bool HasLootRecipient() const { return m_lootGroupRecipientId || m_lootRecipientGuid; }
         bool IsGroupLootRecipient() const { return m_lootGroupRecipientId; }
         void SetLootRecipient(Unit* unit);
+        bool IsCorpseLootLocked() const { return m_corpseLootLocked; }
+        void SetCorpseLootLocked(bool locked);
         void ScheduleLootRelease();
         void ClearLoot();
         void AllLootRemovedFromCorpse();
@@ -1099,6 +1101,7 @@ class Creature : public Unit
         ObjectGuid m_lootRecipientGuid;                     // player who will have rights for looting if m_lootGroupRecipient==0 or group disbanded
         uint32 m_lootGroupRecipientId;                      // group who will have rights for looting if set and exist
         ObjectGuidSet m_playersPresentAtDeath;              // list of players that were in the raid map at time of death
+        bool m_corpseLootLocked = false;
 
         /// Timers
         uint32 m_corpseDecayTimer;                          // (msecs)timer for death or corpse disappearance
