@@ -6535,7 +6535,8 @@ SpellCastResult Spell::CheckCast(bool strict)
                         if (!friendly_dispel && !positive && holder->GetSpellProto()->IsCharmSpell())
                             if (CharmInfo *charm = unit_target->GetCharmInfo())
                                 if (FactionTemplateEntry const* ft = charm->GetOriginalFactionTemplate())
-                                    if (charm->GetOriginalFactionTemplate()->IsFriendlyTo(*m_caster->GetFactionTemplateEntry()))
+                                    if (FactionTemplateEntry const* casterFaction = m_caster->GetFactionTemplateEntry();
+                                        casterFaction && ft->IsFriendlyTo(*casterFaction))
                                         bFoundOneDispell = true;
                         if (positive == friendly_dispel)
                             continue;

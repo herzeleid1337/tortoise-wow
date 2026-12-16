@@ -934,7 +934,8 @@ bool SpellEntry::IsPositiveEffect(SpellEffectIndex effIndex, WorldObject const* 
                 {
                     if (CharmInfo const* charm = static_cast<Unit const*>(victim)->GetCharmInfo())
                         if (FactionTemplateEntry const* ft = charm->GetOriginalFactionTemplate())
-                            return ft->IsFriendlyTo(*caster->GetFactionTemplateEntry());
+                            if (FactionTemplateEntry const* casterFaction = caster->GetFactionTemplateEntry())
+                                return ft->IsFriendlyTo(*casterFaction);
                 }
                 return caster->IsFriendlyTo(victim);
             }

@@ -2336,7 +2336,8 @@ void Spell::EffectDispel(SpellEffectIndex eff_idx)
                     {
                         if (CharmInfo *charm = unitTarget->GetCharmInfo())
                             if (FactionTemplateEntry const* ft = charm->GetOriginalFactionTemplate())
-                                if (ft->IsFriendlyTo(*m_caster->GetFactionTemplateEntry()))
+                                if (FactionTemplateEntry const* casterFaction = m_caster->GetFactionTemplateEntry();
+                                    casterFaction && ft->IsFriendlyTo(*casterFaction))
                                     priority_dispel = dispel_list.size();
                     }
                     else if (positive == friendly)
