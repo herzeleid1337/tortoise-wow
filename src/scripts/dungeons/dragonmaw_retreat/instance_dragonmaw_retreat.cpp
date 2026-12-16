@@ -1,5 +1,6 @@
 #include "scriptPCH.h"
 #include "dragonmaw_retreat.h"
+#include "Maps/MapPersistentStateMgr.h"
 #include <algorithm>
 
 struct instance_dragonmaw_retreat : public ScriptedInstance
@@ -10,11 +11,15 @@ struct instance_dragonmaw_retreat : public ScriptedInstance
     }
 
     uint64 m_uiSearistraszGUID;
+    ObjectGuid m_reserveGateGuid;
+    bool m_zuluhedDead;
     std::vector<ObjectGuid> m_vDeadDragonmawEnchanters;
 
     void Initialize() override
     {
         m_uiSearistraszGUID = 0;
+        m_reserveGateGuid.Clear();
+        m_zuluhedDead = false;
         m_vDeadDragonmawEnchanters.clear();
     }
 
@@ -24,8 +29,28 @@ struct instance_dragonmaw_retreat : public ScriptedInstance
             m_uiSearistraszGUID = pCreature->GetGUID();
     }
 
+    void OnObjectCreate(GameObject* gate) override
+    {
+        if (gate->GetEntry() != GO_DRAGONMAW_RESERVE_GATE)
+            return;
+
+        m_reserveGateGuid = gate->GetObjectGuid();
+
+        // The gate can load before Zuluhed's grid in a saved instance.
+        if (m_zuluhedDead || instance->GetPersistentState()->GetCreatureRespawnTime(ZULUHED_SPAWN_GUID) > sWorld.GetGameTime())
+            gate->SetGoState(GO_STATE_ACTIVE);
+    }
+
     void OnCreatureDeath(Creature* pCreature) override
     {
+        if (pCreature->GetEntry() == NPC_ZULUHED_THE_WHACKED)
+        {
+            m_zuluhedDead = true;
+            if (GameObject* gate = instance->GetGameObject(m_reserveGateGuid))
+                gate->SetGoState(GO_STATE_ACTIVE);
+            return;
+        }
+
         if (pCreature->GetEntry() == NPC_DRAGONMAW_ENCHANTER)
         {
             MarkDragonmawEnchanterDead(pCreature->GetObjectGuid());

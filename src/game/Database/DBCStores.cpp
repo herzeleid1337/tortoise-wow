@@ -22,6 +22,7 @@
 #include "Policies/SingletonImp.h"
 #include "Log.h"
 #include "SharedDefines.h"
+#include "Objects/Item.h"
 #include "ObjectGuid.h"
 #include "Map.h"
 #include "SQLStorages.h"
@@ -298,6 +299,12 @@ void LoadDBCStores(std::string const& dataPath)
 	LoadDBC(availableDbcLocales, badDbcFiles, sSpellDurationStore, dbcPath, "SpellDuration.dbc");
 	LoadDBC(availableDbcLocales, badDbcFiles, sSpellFocusObjectStore, dbcPath, "SpellFocusObject.dbc");
 	LoadDBC(availableDbcLocales, badDbcFiles, sSpellItemEnchantmentStore, dbcPath, "SpellItemEnchantment.dbc");
+
+    // Rift Tear is a tradeable weapon enchant. The client DBC marks it as binding.
+    constexpr uint32 riftTearEnchantmentId = 449;
+    if (auto* riftTear = const_cast<SpellItemEnchantmentEntry*>(sSpellItemEnchantmentStore.LookupEntry(riftTearEnchantmentId)))
+        riftTear->slot &= ~ENCHANTMENT_CAN_SOULBOUND;
+
 	LoadDBC(availableDbcLocales, badDbcFiles, sSpellRadiusStore, dbcPath, "SpellRadius.dbc");
 	LoadDBC(availableDbcLocales, badDbcFiles, sSpellRangeStore, dbcPath, "SpellRange.dbc");
 	LoadDBC(availableDbcLocales, badDbcFiles, sSpellShapeshiftFormStore, dbcPath, "SpellShapeshiftForm.dbc");

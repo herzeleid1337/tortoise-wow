@@ -366,6 +366,9 @@ enum AuraType
     TOTAL_AURAS=227
 };
 
+// Miscellaneous value for a SPELL_AURA_MOD_SKILL_TALENT that affects combat weapon skills.
+constexpr int SPELL_SKILL_MOD_ALL_WEAPONS = -1;
+
 enum AreaAuraType
 {
     AREA_AURA_PARTY,

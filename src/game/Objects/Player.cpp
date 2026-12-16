@@ -7153,6 +7153,12 @@ void Player::UpdateSkillsToMaxSkillsForLevel()
     }
 }
 
+static bool IsCombatWeaponSkill(uint32 id)
+{
+    SkillLineEntry const* skill = sSkillLineStore.LookupEntry(id);
+    return skill && skill->categoryId == SKILL_CATEGORY_WEAPON && id != SKILL_DEFENSE && id != SKILL_DUAL_WIELD;
+}
+
 // This functions sets a skill line value (and adds if doesn't exist yet)
 // To "remove" a skill line, set it's values to zero
 void Player::SetSkill(uint16 id, uint16 currVal, uint16 maxVal, uint16 step /*=0*/)
@@ -7268,9 +7274,14 @@ void Player::SetSkill(uint16 id, uint16 currVal, uint16 maxVal, uint16 step /*=0
 
                 // permanent bonuses
                 AuraList const& lModSkillTalent = GetAurasByType(SPELL_AURA_MOD_SKILL_TALENT);
-                for (const auto j : lModSkillTalent)
-                    if (j->GetModifier()->m_miscvalue == int32(id))
-                        j->ApplyModifier(true);
+                for (Aura* aura : lModSkillTalent)
+                {
+                    Modifier const* mod = aura->GetModifier();
+                    if (mod->m_miscvalue == int32(id))
+                        aura->ApplyModifier(true);
+                    else if (mod->m_miscvalue == SPELL_SKILL_MOD_ALL_WEAPONS && aura->IsApplied() && IsCombatWeaponSkill(id))
+                        ModifySkillBonus(id, int16(mod->m_amount), true);
+                }
 
                 // Learn all spells auto-trained by this skill
                 UpdateSkillTrainedSpells(id, currVal);
@@ -7340,6 +7351,13 @@ bool Player::ModifySkillBonus(uint16 id, int16 diff, bool permanent/* = false*/)
         SetUInt32Value(bonusIndex, MAKE_SKILL_BONUS((bonusTemporary + diff), bonusPermanent)); // temporary/item bonus stored in low part
 
     return true;
+}
+
+void Player::ModifyWeaponSkillBonuses(int16 diff)
+{
+    for (auto const& skill : mSkillStatus)
+        if (IsCombatWeaponSkill(skill.first))
+            ModifySkillBonus(skill.first, diff, true);
 }
 
 int16 Player::GetSkillBonus(uint16 id, bool permanent/*= false*/) const
