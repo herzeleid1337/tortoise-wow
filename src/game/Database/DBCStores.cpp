@@ -305,6 +305,12 @@ void LoadDBCStores(std::string const& dataPath)
     if (auto* riftTear = const_cast<SpellItemEnchantmentEntry*>(sSpellItemEnchantmentStore.LookupEntry(riftTearEnchantmentId)))
         riftTear->slot &= ~ENCHANTMENT_CAN_SOULBOUND;
 
+    // Premium Fishing Lure points to the Fire Nova Totem trainer spell in the client DBC.
+    constexpr uint32 premiumFishingLureEnchantmentId = 267;
+    if (auto* premiumFishingLure = const_cast<SpellItemEnchantmentEntry*>(sSpellItemEnchantmentStore.LookupEntry(premiumFishingLureEnchantmentId)))
+        if (premiumFishingLure->spellid[0] == 8086)
+            premiumFishingLure->spellid[0] = 51388; // Fishing Skill +125
+
 	LoadDBC(availableDbcLocales, badDbcFiles, sSpellRadiusStore, dbcPath, "SpellRadius.dbc");
 	LoadDBC(availableDbcLocales, badDbcFiles, sSpellRangeStore, dbcPath, "SpellRange.dbc");
 	LoadDBC(availableDbcLocales, badDbcFiles, sSpellShapeshiftFormStore, dbcPath, "SpellShapeshiftForm.dbc");

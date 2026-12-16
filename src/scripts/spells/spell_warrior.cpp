@@ -553,9 +553,14 @@ struct spell_warrior_retaliation : public AuraScript
 
 struct spell_adrift_strikes : public AuraScript
 {
-    std::optional<SpellAuraProcResult> OnProc(Unit* owner, Unit* victim, uint32 damage, int32 /*originalAmount*/, Aura* aura, SpellEntry const* procSpell, uint32 /*procFlag*/, uint32 /*procEx*/, uint32 /*cooldown*/) override
+    std::optional<SpellAuraProcResult> OnProc(Unit* owner, Unit* victim, uint32 damage, int32 /*originalAmount*/, Aura* aura, SpellEntry const* procSpell, uint32 /*procFlag*/, uint32 /*procEx*/, uint32 cooldown) override
     {
         if (!victim || !victim->IsAlive())
+            return SPELL_AURA_PROC_FAILED;
+
+        // Adrift Strikes reuses the triggered spells from Sweeping Strikes.
+        uint32 const cooldownSpellId = aura->GetId();
+        if (cooldown && owner->HasSpellCooldown(cooldownSpellId))
             return SPELL_AURA_PROC_FAILED;
 
         if (procSpell && (procSpell->Id == SPELL_WARRIOR_SWEEPING_STRIKES_EXTRA_ATTACK || procSpell->Id == SPELL_WARRIOR_SWEEPING_STRIKES_TRIGGER))
@@ -600,8 +605,11 @@ struct spell_adrift_strikes : public AuraScript
 
         if (basepoints)
             owner->CastCustomSpell(target, triggerSpellId, &basepoints, nullptr, nullptr, true, nullptr, aura);
-        else
-            owner->CastSpell(target, triggerSpellId, true, nullptr, aura);
+        else if (owner->CastSpell(target, triggerSpellId, true, nullptr, aura) != SPELL_CAST_OK)
+            return SPELL_AURA_PROC_FAILED;
+
+        if (cooldown)
+            owner->AddSpellCooldown(cooldownSpellId, 0, time(nullptr) + cooldown);
 
         return SPELL_AURA_PROC_OK;
     }

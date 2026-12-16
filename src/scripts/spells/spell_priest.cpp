@@ -723,9 +723,14 @@ struct spell_priest_enlighten_link : public AuraScript
 
 struct spell_priest_shadowguard : public AuraScript
 {
-    std::optional<SpellAuraProcResult> OnProc(Unit* owner, Unit* victim, uint32 /*damage*/, int32 /*originalAmount*/, Aura* aura, SpellEntry const* /*procSpell*/, uint32 /*procFlag*/, uint32 /*procEx*/, uint32 /*cooldown*/) override
+    std::optional<SpellAuraProcResult> OnProc(Unit* owner, Unit* victim, uint32 /*damage*/, int32 /*originalAmount*/, Aura* aura, SpellEntry const* /*procSpell*/, uint32 /*procFlag*/, uint32 /*procEx*/, uint32 cooldown) override
     {
         if (!victim)
+            return SPELL_AURA_PROC_FAILED;
+
+        // The configured trigger spell is shared by all ranks of Shadowguard.
+        uint32 const cooldownSpellId = aura->GetSpellProto()->EffectTriggerSpell[EFFECT_INDEX_0];
+        if (cooldown && owner->HasSpellCooldown(cooldownSpellId))
             return SPELL_AURA_PROC_FAILED;
 
         uint32 spellId = 0;
@@ -742,7 +747,12 @@ struct spell_priest_shadowguard : public AuraScript
         if (!spellId)
             return SPELL_AURA_PROC_FAILED;
 
-        owner->CastSpell(victim, spellId, true, nullptr, aura);
+        if (owner->CastSpell(victim, spellId, true, nullptr, aura) != SPELL_CAST_OK)
+            return SPELL_AURA_PROC_FAILED;
+
+        if (cooldown)
+            owner->AddSpellCooldown(cooldownSpellId, 0, time(nullptr) + cooldown);
+
         return SPELL_AURA_PROC_OK;
     }
 };

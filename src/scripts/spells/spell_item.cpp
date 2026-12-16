@@ -611,12 +611,27 @@ struct spell_item_lesser_healing_wave_relic : public AuraScript
 
 struct spell_item_ten_storms_lightning_shield : public AuraScript
 {
-    std::optional<SpellAuraProcResult> OnProc(Unit* owner, Unit* victim, uint32 /*damage*/, int32 /*originalAmount*/, Aura* aura, SpellEntry const* /*procSpell*/, uint32 /*procFlag*/, uint32 /*procEx*/, uint32 /*cooldown*/) override
+    std::optional<SpellAuraProcResult> OnProc(Unit* owner, Unit* victim, uint32 /*damage*/, int32 /*originalAmount*/, Aura* aura, SpellEntry const* /*procSpell*/, uint32 /*procFlag*/, uint32 /*procEx*/, uint32 cooldown) override
     {
         if (!victim)
             return SPELL_AURA_PROC_FAILED;
 
-        owner->CastSpell(victim, aura->GetId() == 23551 ? 23552 : 27635, true, nullptr, aura);
+        if (aura->GetId() == 23551)
+        {
+            owner->CastSpell(victim, 23552, true, nullptr, aura);
+            return SPELL_AURA_PROC_OK;
+        }
+
+        constexpr uint32 retaliationSpellId = 27635;
+        if (cooldown && owner->HasSpellCooldown(retaliationSpellId))
+            return SPELL_AURA_PROC_FAILED;
+
+        if (owner->CastSpell(victim, retaliationSpellId, true, nullptr, aura) != SPELL_CAST_OK)
+            return SPELL_AURA_PROC_FAILED;
+
+        if (cooldown)
+            owner->AddSpellCooldown(retaliationSpellId, 0, time(nullptr) + cooldown);
+
         return SPELL_AURA_PROC_OK;
     }
 };

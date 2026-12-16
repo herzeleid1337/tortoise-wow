@@ -147,7 +147,7 @@ struct spell_mage_cold_snap : public SpellScript
 
 struct spell_mage_magic_absorption : public AuraScript
 {
-    std::optional<SpellAuraProcResult> OnProc(Unit* owner, Unit* /*victim*/, uint32 /*damage*/, int32 /*originalAmount*/, Aura* aura, SpellEntry const* /*procSpell*/, uint32 /*procFlag*/, uint32 /*procEx*/, uint32 /*cooldown*/) override
+    std::optional<SpellAuraProcResult> OnProc(Unit* owner, Unit* /*victim*/, uint32 /*damage*/, int32 /*originalAmount*/, Aura* aura, SpellEntry const* /*procSpell*/, uint32 /*procFlag*/, uint32 /*procEx*/, uint32 cooldown) override
     {
         if (!aura || aura->GetEffIndex() != EFFECT_INDEX_0)
             return SPELL_AURA_PROC_CANT_TRIGGER;
@@ -155,8 +155,15 @@ struct spell_mage_magic_absorption : public AuraScript
         if (owner->GetPowerType() != POWER_MANA)
             return SPELL_AURA_PROC_FAILED;
 
+        if (cooldown && owner->HasSpellCooldown(SPELL_MAGE_MAGIC_ABSORPTION_ENERGIZE))
+            return SPELL_AURA_PROC_FAILED;
+
         int32 mana = aura->GetModifier()->m_amount * owner->GetMaxPower(POWER_MANA) / 100;
         owner->CastCustomSpell(owner, SPELL_MAGE_MAGIC_ABSORPTION_ENERGIZE, &mana, nullptr, nullptr, true, nullptr, aura);
+
+        if (cooldown)
+            owner->AddSpellCooldown(SPELL_MAGE_MAGIC_ABSORPTION_ENERGIZE, 0, time(nullptr) + cooldown);
+
         return SPELL_AURA_PROC_OK;
     }
 };
