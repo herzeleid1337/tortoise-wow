@@ -17,6 +17,11 @@ instance_black_morass::instance_black_morass(Map* pMap) : ScriptedInstance(pMap)
 
 void instance_black_morass::Initialize()
 {
+    // The constructor calls Initialize for every instance, and Map::CreateInstanceData
+    // calls it again for a new instance. Summon the Entity once either way.
+    if (!unknownEntity.IsEmpty())
+        return;
+
     if (Creature* entityCreature{ instance->SummonCreature(66003, -1591.57f, 7106.07f, 23.73f, 0, TEMPSUMMON_CORPSE_DESPAWN) })
     {
         unknownEntity = entityCreature->GetObjectGuid();
