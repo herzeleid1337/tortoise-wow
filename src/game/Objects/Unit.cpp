@@ -5877,6 +5877,11 @@ bool Unit::IsSpellCrit(Unit const* pVictim, SpellEntry const* spellProto, SpellS
                             if (pVictim->IsFrozen())
                                 crit_chance += i->GetModifier()->m_amount;
                             break;
+                        case 5061: // Improved Healing Way
+                            if (spellProto->IsPositiveSpell() && spellProto->HasEffect(SPELL_EFFECT_HEAL))
+                                if (SpellAuraHolder const* healingWay = pVictim->GetSpellAuraHolder(29203))
+                                    crit_chance += i->GetModifier()->m_amount * healingWay->GetStackAmount();
+                            break;
                         default:
                             break;
                     }

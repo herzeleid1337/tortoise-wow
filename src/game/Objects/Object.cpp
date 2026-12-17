@@ -4021,6 +4021,10 @@ int32 WorldObject::MagicSpellHitChance(Unit* pVictim, SpellEntry const* spell, S
         if (Player * modOwner = pUnit->GetSpellModOwner())
         {
             modOwner->ApplySpellMod(spell->Id, SPELLMOD_RESIST_MISS_CHANCE, modHitChance, spellPtr);
+            // Seeking Thunder guarantees the Lightning Bolt using its charged spell modifier.
+            if (spellPtr && std::any_of(spellPtr->m_appliedMods.begin(), spellPtr->m_appliedMods.end(),
+                [](SpellModifier const* mod) { return mod->spellId == 51845 && mod->op == SPELLMOD_RESIST_MISS_CHANCE; }))
+                return 10000;
             //DEBUG_UNIT(this, DEBUG_SPELL_COMPUTE_RESISTS, "SPELLMOD_RESIST_MISS_CHANCE : %f", modHitChance);
         }
     }
