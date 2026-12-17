@@ -1036,14 +1036,24 @@ private:
 
 struct spell_shaman_echoed_thunder : public AuraScript
 {
-    std::optional<SpellAuraProcResult> OnProc(Unit* owner, Unit* victim, uint32 damage, int32 /*originalAmount*/, Aura* aura, SpellEntry const* /*procSpell*/, uint32 /*procFlag*/, uint32 /*procEx*/, uint32 /*cooldown*/) override
+    std::optional<SpellAuraProcResult> OnProcWithAfterHit(Unit* owner, Unit* victim, uint32 damage, int32 /*originalAmount*/, Aura* aura, SpellEntry const* /*procSpell*/, uint32 /*procFlag*/, uint32 /*procEx*/, uint32 /*cooldown*/, AfterHitActions* afterHit) override
     {
-        if (!victim || !damage)
+        if (!afterHit || !victim || !damage)
             return SPELL_AURA_PROC_FAILED;
 
         int32 const bonusDamage = CalculatePct(damage, aura->GetModifier()->m_amount);
         if (bonusDamage > 0)
-            CastSetDamageAfterHit(owner, victim, SPELL_SHAMAN_ECHOED_THUNDER_DAMAGE, bonusDamage, true);
+        {
+            ObjectGuid const targetGuid = victim->GetObjectGuid();
+            afterHit->emplace_back([owner, targetGuid, bonusDamage]()
+            {
+                if (!owner->IsInWorld())
+                    return;
+                if (Unit* target = ObjectAccessor::GetUnit(*owner, targetGuid))
+                    if (target->IsAlive())
+                        owner->CastCustomSpell(target, SPELL_SHAMAN_ECHOED_THUNDER_DAMAGE, &bonusDamage, nullptr, nullptr, true);
+            });
+        }
         return SPELL_AURA_PROC_OK;
     }
 };

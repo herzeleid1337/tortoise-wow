@@ -19,6 +19,11 @@
 
 #include "Common.h"
 
+#include <functional>
+#include <vector>
+
+// Actions queued by a proc for the attack currently being resolved.
+using AfterHitActions = std::vector<std::function<void()>>;
 
 enum SpellTarget
 {

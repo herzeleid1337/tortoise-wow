@@ -1462,6 +1462,11 @@ struct AuraScript
     virtual void OnPeriodicDummy(Aura* /*aura*/) {}
     virtual void OnPeriodicTickEnd(Aura* /*aura*/) {}
     virtual bool OnAreaAuraCheckTarget(Aura const* /*aura*/, Unit* /*target*/) { return true; }
+    // The optional list belongs to the current damage event and runs after its damage and combat log.
+    virtual std::optional<SpellAuraProcResult> OnProcWithAfterHit(Unit* owner, Unit* victim, uint32 amount, int32 originalAmount, Aura* aura, SpellEntry const* procSpell, uint32 procFlag, uint32 procEx, uint32 cooldown, AfterHitActions* /*afterHit*/)
+    {
+        return OnProc(owner, victim, amount, originalAmount, aura, procSpell, procFlag, procEx, cooldown);
+    }
 };
 
 struct Script

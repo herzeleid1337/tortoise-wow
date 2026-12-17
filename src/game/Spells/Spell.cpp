@@ -1527,6 +1527,7 @@ void Spell::DoAllEffectOnTarget(TargetInfo *target)
 
         scriptBeforeProc();
 
+        AfterHitActions afterHit;
         // Do triggers for unit (reflect triggers passed on hit phase for correct drop charge)
         if (m_canTrigger)
         {
@@ -1538,11 +1539,14 @@ void Spell::DoAllEffectOnTarget(TargetInfo *target)
                 originalDamage,
                 m_attackType,
                 m_spellInfo,
-                this);
+                this,
+                &afterHit);
         }
 
         // Damage is done after procs so it can trigger auras on the victim that affect the caster.
         pCaster->DealSpellDamage(&damageInfo, true);
+        for (auto const& action : afterHit)
+            action();
 
         // Courroux Naturel a 20% de chance de faire proc WF.
         if ((m_spellInfo->Id == 17364 || m_spellInfo->Id == 45521) && pCaster->IsPlayer())
