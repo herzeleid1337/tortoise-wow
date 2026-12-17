@@ -453,6 +453,10 @@ bool HasOverrideAttributes(SpellEntry const* triggerSpell, SpellEntry const* mod
 {
     if (mod.op == SPELLMOD_CRIT_DAMAGE_BONUS)
     {
+        // Armor of the Dreadnought covers warrior abilities even without a family mask.
+        if (modSpell->Id == 53207 && triggerSpell->SpellFamilyName == SPELLFAMILY_WARRIOR)
+            return true;
+
         if (triggerSpell->SpellFamilyName == SPELLFAMILY_MAGE && modSpell->SpellIconID == 1708 && triggerSpell->School == SPELL_SCHOOL_ARCANE) // Arcane potency mage
         {
             return true;

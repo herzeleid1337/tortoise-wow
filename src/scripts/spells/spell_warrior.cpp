@@ -22,7 +22,9 @@ enum WarriorSpells
     SPELL_WARRIOR_GAG_ORDER_R2                 = 12958,
     SPELL_WARRIOR_LAST_STAND_TRIGGER           = 12976,
     SPELL_WARRIOR_DEATH_WISH                   = 12328,
+    SPELL_WARRIOR_SHIELD_WALL                  = 871,
     SPELL_WARRIOR_RECKLESSNESS                 = 1719,
+    SPELL_WARRIOR_RETALIATION                  = 20230,
     SPELL_WARRIOR_SWEEPING_STRIKES_TRIGGER     = 12723,
     SPELL_WARRIOR_ENRAGE_R1                    = 12880,
     SPELL_WARRIOR_ENRAGE_R2                    = 14201,
@@ -34,6 +36,10 @@ enum WarriorSpells
     SPELL_WARRIOR_WHIRLWIND                    = 1680,
     SPELL_WARRIOR_EXECUTE_TRIGGER              = 20647,
     SPELL_WARRIOR_WARRIORS_WRATH_TRIGGER       = 21887,
+    SPELL_WARRIOR_BROTHERHOOD_SET              = 41363,
+    SPELL_WARRIOR_BROTHERHOOD_BULWARK          = 41362,
+    SPELL_WARRIOR_BROTHERHOOD_JUSTICE          = 41364,
+    SPELL_WARRIOR_BROTHERHOOD_PERSISTENCE      = 41365,
     SPELL_WARRIOR_REPRISAL_R1                  = 51593,
     SPELL_WARRIOR_REPRISAL_R2                  = 51594,
     SPELL_WARRIOR_REPRISAL_REFUND              = 51595,
@@ -263,6 +269,18 @@ struct spell_warrior_warriors_wrath : public SpellScript
             spell->m_caster->CastSpell(target, SPELL_WARRIOR_WARRIORS_WRATH_TRIGGER, true);
 
         return false;
+    }
+};
+
+struct spell_warrior_effective_strike : public AuraScript
+{
+    std::optional<SpellProcEventTriggerCheck> OnCheckProc(Unit const* owner, Unit* victim, SpellAuraHolder* /*holder*/, SpellEntry const* procSpell, uint32 /*procFlag*/, uint32 /*procExtra*/, WeaponAttackType /*attType*/, bool /*isVictim*/) override
+    {
+        // An area ability cast with no targets can still emit a proc event.
+        if (!victim || victim == owner || !procSpell)
+            return SPELL_PROC_TRIGGER_FAILED;
+
+        return std::nullopt;
     }
 };
 
@@ -539,7 +557,61 @@ struct spell_warrior_sweeping_strikes : public AuraScript
     }
 };
 
-struct spell_warrior_retaliation : public AuraScript
+struct spell_warrior_brotherhood_discipline : public AuraScript
+{
+    void OnAfterApply(Aura* aura, bool apply) override
+    {
+        if (aura->GetEffIndex() != EFFECT_INDEX_0)
+            return;
+
+        static constexpr std::pair<uint32, uint32> disciplines[] =
+        {
+            {SPELL_WARRIOR_SHIELD_WALL, SPELL_WARRIOR_BROTHERHOOD_BULWARK},
+            {SPELL_WARRIOR_RECKLESSNESS, SPELL_WARRIOR_BROTHERHOOD_JUSTICE},
+            {SPELL_WARRIOR_RETALIATION, SPELL_WARRIOR_BROTHERHOOD_PERSISTENCE},
+        };
+
+        Unit* owner = aura->GetTarget();
+        for (auto const& [disciplineId, groupSpell] : disciplines)
+        {
+            if (aura->GetId() == SPELL_WARRIOR_BROTHERHOOD_SET)
+            {
+                SpellAuraHolder* discipline = apply ? owner->GetSpellAuraHolder(disciplineId, owner->GetObjectGuid()) : nullptr;
+                UpdateGroupAura(owner, groupSpell, discipline ? discipline->GetAuraByEffectIndex(EFFECT_INDEX_0) : nullptr);
+            }
+            else if (aura->GetId() == disciplineId)
+            {
+                UpdateGroupAura(owner, groupSpell, apply && owner->HasAura(SPELL_WARRIOR_BROTHERHOOD_SET) ? aura : nullptr);
+                break;
+            }
+        }
+    }
+
+private:
+    static void UpdateGroupAura(Unit* owner, uint32 groupSpell, Aura* source)
+    {
+        ObjectGuid const casterGuid = owner->GetObjectGuid();
+        if (!source)
+        {
+            owner->RemoveAurasByCasterSpell(groupSpell, casterGuid);
+            return;
+        }
+
+        if (owner->CastSpell(owner, groupSpell, true, nullptr, source) != SPELL_CAST_OK)
+            return;
+
+        // AreaAura uses the caster's holder to distribute the buff and its remaining duration.
+        if (SpellAuraHolder* groupAura = owner->GetSpellAuraHolder(groupSpell, casterGuid))
+        {
+            SpellAuraHolder const* discipline = source->GetHolder();
+            groupAura->SetAuraMaxDuration(discipline->GetAuraMaxDuration());
+            groupAura->SetAuraDuration(discipline->GetAuraDuration());
+            groupAura->UpdateAuraDuration();
+        }
+    }
+};
+
+struct spell_warrior_retaliation : public spell_warrior_brotherhood_discipline
 {
     std::optional<SpellAuraProcResult> OnProc(Unit* owner, Unit* victim, uint32 /*damage*/, int32 /*originalAmount*/, Aura* aura, SpellEntry const* /*procSpell*/, uint32 /*procFlag*/, uint32 /*procEx*/, uint32 /*cooldown*/) override
     {
@@ -636,6 +708,8 @@ void AddSC_warrior_spell_scripts()
     RegisterAuraScript("spell_warrior_blood_drinker", &GetAuraScript<spell_warrior_blood_drinker>);
     RegisterAuraScript("spell_warrior_defensive_tactics", &GetAuraScript<spell_warrior_defensive_tactics>);
     RegisterAuraScript("spell_warrior_sweeping_strikes", &GetAuraScript<spell_warrior_sweeping_strikes>);
+    RegisterAuraScript("spell_warrior_effective_strike", &GetAuraScript<spell_warrior_effective_strike>);
+    RegisterAuraScript("spell_warrior_brotherhood_discipline", &GetAuraScript<spell_warrior_brotherhood_discipline>);
     RegisterAuraScript("spell_warrior_retaliation", &GetAuraScript<spell_warrior_retaliation>);
     RegisterAuraScript("spell_adrift_strikes", &GetAuraScript<spell_adrift_strikes>);
 }
