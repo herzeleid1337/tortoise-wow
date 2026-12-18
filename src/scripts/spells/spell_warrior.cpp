@@ -490,9 +490,10 @@ struct spell_warrior_defensive_tactics : public AuraScript
 
 struct spell_warrior_intimidating_shout : public SpellScript
 {
-    bool OnCheckTarget(Spell const* spell, Unit* target, SpellEffectIndex /*eff*/) const override
+    bool OnCheckTarget(Spell const* spell, Unit* target, SpellEffectIndex eff) const override
     {
-        return target != spell->m_targets.getUnitTarget();
+        // The first effect triggers cower on the primary target; only the area effects exclude it.
+        return eff == EFFECT_INDEX_0 || target != spell->m_targets.getUnitTarget();
     }
 };
 

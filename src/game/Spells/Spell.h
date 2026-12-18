@@ -578,12 +578,14 @@ class Spell
         Corpse* corpseTarget = nullptr;
         GameObject* gameObjTarget = nullptr;
         SpellAuraHolder* m_spellAuraHolder = nullptr;       // spell aura holder for current target, created only if spell has aura applying effect
+        uint8 m_appliedAuraEffectMask = 0;                 // aura effects applied or refreshed for the current spell target
         bool isReflected = false;
     public:
         Unit* GetUnitTarget() const { return unitTarget; }
         Item* GetItemTarget() const { return itemTarget; }
         Corpse* GetCorpseTarget() const { return corpseTarget; }
         GameObject* GetGOTarget() const { return gameObjTarget; }
+        bool WasAuraEffectApplied(SpellEffectIndex effect) const { return (m_appliedAuraEffectMask & (1 << effect)) != 0; }
         float GetTotalEffectDamage() const { return m_damage; }
         float GetTotalEffectHealing() const { return m_healing; }
         void SetTotalEffectHealing(float healing) { m_healing = healing; }

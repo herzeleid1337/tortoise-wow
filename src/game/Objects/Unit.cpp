@@ -844,28 +844,8 @@ uint32 Unit::DealDamage(Unit* pVictim, uint32 damage, CleanDamage const* cleanDa
     if (damage && damagetype == DIRECT_DAMAGE && this != pVictim && IsPlayer() && (GetPowerType() == POWER_RAGE))
         ((Player*)this)->RewardRage(damage, true);
 
-    if (Creature* creaVictim = pVictim->ToCreature())
-    {
-        if (!creaVictim->IsPet())
-        {
-            if (!creaVictim->HasLootRecipient())
-                creaVictim->SetLootRecipient(this);
-            else if (ObjectGuid recipient = creaVictim->GetLootRecipientGuid())
-            {
-                // Replace loot recipient if current recipient is pet and attacker is owner or grouped with owner
-                if (recipient.IsPet() && IsPlayer())
-                {
-                    if (GetPetGuid() == recipient)
-                        creaVictim->SetLootRecipient(this);
-                    else if (Group *group = creaVictim->GetGroupLootRecipient())
-                    {
-                        if (group == ToPlayer()->GetGroup())
-                            creaVictim->SetLootRecipient(this);
-                    }
-                }
-            }
-        }
-    }
+    if (Creature* creaVictim = pVictim->ToCreature(); creaVictim && !creaVictim->IsPet() && !creaVictim->HasLootRecipient())
+        creaVictim->SetLootRecipient(this);
 
     // Lower Infernal's and Doombuard's damage to/from HC:
     if (IsCreature() && (GetEntry() == 89 || GetEntry() == 14385) && pVictim->IsPlayer() && pVictim->ToPlayer()->IsHardcore())
@@ -1099,9 +1079,6 @@ void Unit::Kill(Unit* pVictim, SpellEntry const *spellProto, bool durabilityLoss
 
             if (Player* recipient = pCreatureVictim->GetOriginalLootRecipient())
                 pPlayerTap = recipient;
-            else if (ObjectGuid recipient = pCreatureVictim->GetLootRecipientGuid())
-                if (recipient.IsPet())
-                    pPlayerTap = nullptr;
             // Set correct pGroupTap if player entered a group
             if (pPlayerTap && !pGroupTap)
                 pGroupTap = pPlayerTap->GetGroup();
@@ -3531,6 +3508,28 @@ float Unit::GetTotalAuraMultiplierByMiscValue(AuraType auratype, int32 misc_valu
 
 bool Unit::AddSpellAuraHolder(SpellAuraHolder *holder)
 {
+    return AddSpellAuraHolder(holder, nullptr);
+}
+
+bool Unit::AddSpellAuraHolder(SpellAuraHolder *holder, uint8* appliedEffectMask)
+{
+    if (appliedEffectMask)
+        *appliedEffectMask = 0;
+
+    auto recordAppliedEffects = [&](SpellAuraHolder const* appliedHolder)
+    {
+        if (!appliedEffectMask)
+            return;
+
+        for (uint32 i = 0; i < MAX_EFFECT_INDEX; ++i)
+        {
+            SpellEffectIndex const index = SpellEffectIndex(i);
+            Aura const* aura = appliedHolder->GetAuraByEffectIndex(index);
+            if (holder->GetAuraByEffectIndex(index) && aura && aura->IsApplied())
+                *appliedEffectMask |= 1 << i;
+        }
+    };
+
     SpellEntry const* aurSpellInfo = holder->GetSpellProto();
 
     // ghost spell check, allow apply any auras at player loading in ghost mode (will be cleanup after load)
@@ -3568,6 +3567,7 @@ bool Unit::AddSpellAuraHolder(SpellAuraHolder *holder)
                     if (pAuraCaster)
                     {
                         foundHolder->Refresh(pAuraCaster, this, holder);
+                        recordAppliedEffects(foundHolder);
                         delete holder;
                         return false;
                     }
@@ -3582,6 +3582,7 @@ bool Unit::AddSpellAuraHolder(SpellAuraHolder *holder)
                     foundHolder->SetCasterGuid(holder->GetCasterGuid());
                     // can be created with >1 stack by some spell mods
                     foundHolder->ModStackAmount(holder->GetStackAmount());
+                    recordAppliedEffects(foundHolder);
                     delete holder;
                     return false;
                 }
@@ -3707,6 +3708,8 @@ bool Unit::AddSpellAuraHolder(SpellAuraHolder *holder)
         DETAIL_LOG(">> Aura %u is deleted", holder->GetId());
         return false;
     }
+
+    recordAppliedEffects(holder);
     holder->HandleSpellSpecificBoosts(true);
 
     // Check debuff limit

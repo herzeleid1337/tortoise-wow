@@ -1266,6 +1266,7 @@ void Spell::DoAllEffectOnTarget(TargetInfo *target)
     // Or on missInfo!=SPELL_MISS_NONE unitTarget undefined (but need in trigger subsystem)
     unitTarget = unit;
     m_spellAuraHolder = nullptr;
+    m_appliedAuraEffectMask = 0;
 
     // Reset damage/healing counter
     ResetEffectDamageAndHeal();
@@ -1953,8 +1954,21 @@ void Spell::DoSpellHitOnUnit(Unit *unit, uint32 effectMask)
                 m_spellAuraHolder->SetAuraDuration(duration);
             }
 
-            if (!unit->AddSpellAuraHolder(m_spellAuraHolder))
+            // A successful refresh also consumes the new holder, so its return
+            // value alone does not distinguish a refresh from a failed application.
+            if (!unit->AddSpellAuraHolder(m_spellAuraHolder, m_spellScript ? &m_appliedAuraEffectMask : nullptr))
                 m_spellAuraHolder = nullptr;
+            // Accelerated Arcana can change the missile interval and aura duration
+            // between spell preparation and the actual start of the channel.
+            else if (duration > 0 && duration != m_duration && m_spellState == SPELL_STATE_CASTING &&
+                m_casterUnit && m_casterUnit->HasAura(51981) &&
+                m_casterUnit->GetCurrentSpell(CURRENT_CHANNELED_SPELL) == this &&
+                m_spellInfo->IsFitToFamily<SPELLFAMILY_MAGE, CF_MAGE_ARCANE_MISSILES_CHANNEL>())
+            {
+                m_duration = duration;
+                m_timer = uint32(duration);
+                SendChannelUpdate(m_timer);
+            }
         }
         else
         {

@@ -1,5 +1,6 @@
 #include "scriptPCH.h"
 
+#include <cmath>
 #include <map>
 #include <mutex>
 
@@ -115,6 +116,64 @@ struct spell_mage_arcane_missiles : public SpellScript
     SpellCastResult OnCheckCast(Spell* spell, bool /*strict*/) const override
     {
         return spell->m_targets.getUnitTarget() == spell->m_caster ? SPELL_FAILED_BAD_TARGETS : SPELL_CAST_OK;
+    }
+};
+
+// The talent's duration, tick interval and cooldown spell modifiers are based on
+// positive casting speed. Keep the modifiers in sync when haste changes so the
+// client and the server use the same percentages for subsequent casts.
+struct spell_mage_accelerated_arcana : public AuraScript
+{
+    static int32 CalculateAmount(Aura* aura)
+    {
+        Unit* target = aura->GetTarget();
+        Unit* caster = aura->GetCaster();
+        if (!caster)
+            caster = target;
+
+        int32 basePoints = aura->GetBasePoints();
+        int32 const baseAmount = caster->CalculateSpellDamage(target, aura->GetSpellProto(),
+            aura->GetEffIndex(), &basePoints) * int32(aura->GetStackAmount());
+
+        float const castTimeMultiplier = target->GetFloatValue(UNIT_MOD_CAST_SPEED);
+        if (castTimeMultiplier <= 0.0f || castTimeMultiplier >= 1.0f)
+            return baseAmount;
+
+        // UNIT_MOD_CAST_SPEED is a time multiplier, e.g. 1 / 1.30 at 30% haste.
+        // Compound it with the original 5% reduction rather than subtracting haste directly.
+        return std::max(-99, int32(std::lround((100.0f + baseAmount) * castTimeMultiplier - 100.0f)));
+    }
+
+    void OnBeforeApply(Aura* aura, bool apply) override
+    {
+        if (apply)
+            aura->GetModifier()->m_amount = CalculateAmount(aura);
+    }
+
+    void OnCastSpeedChanged(Aura* aura) override
+    {
+        Player* player = aura->GetTarget()->ToPlayer();
+        if (!player)
+            return;
+
+        for (uint32 i = 0; i < MAX_EFFECT_INDEX; ++i)
+        {
+            Aura* effect = aura->GetHolder()->GetAuraByEffectIndex(SpellEffectIndex(i));
+            if (!effect || !effect->IsApplied())
+                continue;
+
+            SpellModifier* mod = effect->GetSpellModifier();
+            if (!mod)
+                continue;
+
+            int32 const amount = CalculateAmount(effect);
+            if (mod->value == amount)
+                continue;
+
+            effect->GetModifier()->m_amount = amount;
+            mod->value = amount;
+            player->SendSpellMod(mod);
+        }
     }
 };
 
@@ -656,32 +715,6 @@ struct spell_mage_evocation : public SpellScript
     }
 };
 
-struct spell_mage_arcane_rupture_buff : public AuraScript
-{
-    void OnAfterApply(Aura* aura, bool apply) override
-    {
-        if (!apply)
-            return;
-
-        SpellModifier* spellMod = aura->GetSpellModifier();
-        if (!spellMod)
-            return;
-
-        spellMod->mask = UI64LIT(1) << CF_MAGE_ARCANE_MISSILES;
-
-        SpellModifier* damageMod = new SpellModifier(
-            SPELLMOD_DAMAGE,
-            SpellModType(aura->GetModifier()->m_auraname),
-            aura->GetModifier()->m_amount,
-            aura->GetId(),
-            UI64LIT(1) << CF_MAGE_ARCANE_MISSILES,
-            aura->GetHolder()->GetAuraCharges());
-
-        aura->AddExtraSpellModifier(damageMod);
-        aura->GetTarget()->ToPlayer()->AddSpellMod(damageMod, true);
-    }
-};
-
 struct spell_mage_arcane_power : public AuraScript
 {
     void OnPeriodicCalculateAmount(Aura* aura, float& amount) override
@@ -941,6 +974,7 @@ struct spell_mage_magic_attunement : public AuraScript
 void AddSC_mage_spell_scripts()
 {
     RegisterSpellScript("spell_mage_arcane_missiles", &GetSpellScript<spell_mage_arcane_missiles>);
+    RegisterAuraScript("spell_mage_accelerated_arcana", &GetAuraScript<spell_mage_accelerated_arcana>);
     RegisterSpellScript("spell_mage_cold_snap", &GetSpellScript<spell_mage_cold_snap>);
     RegisterAuraScript("spell_mage_magic_absorption", &GetAuraScript<spell_mage_magic_absorption>);
     RegisterAuraScript("spell_mage_master_of_elements", &GetAuraScript<spell_mage_master_of_elements>);
@@ -956,7 +990,6 @@ void AddSC_mage_spell_scripts()
     RegisterSpellScript("spell_mage_clear_resist_state", &GetSpellScript<spell_mage_clear_resist_state>);
     RegisterSpellScript("spell_mage_arcane_rupture", &GetSpellScript<spell_mage_arcane_rupture>);
     RegisterSpellScript("spell_mage_evocation", &GetSpellScript<spell_mage_evocation>);
-    RegisterAuraScript("spell_mage_arcane_rupture_buff", &GetAuraScript<spell_mage_arcane_rupture_buff>);
     RegisterAuraScript("spell_mage_arcane_power", &GetAuraScript<spell_mage_arcane_power>);
     RegisterAuraScript("spell_mage_arcane_meditation", &GetAuraScript<spell_mage_arcane_meditation>);
     RegisterAuraScript("spell_mage_brilliance_aura", &GetAuraScript<spell_mage_brilliance_aura>);

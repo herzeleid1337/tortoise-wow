@@ -7,6 +7,7 @@ enum RogueSpells
 {
     SPELL_ROGUE_BLACKJACK_R1                  = 14076,
     SPELL_ROGUE_BLACKJACK_R2                  = 14094,
+    SPELL_ROGUE_BLACKJACK_STEALTH             = 14093,
     SPELL_ROGUE_BLACKJACK_DEBUFF_R1           = 52532,
     SPELL_ROGUE_BLACKJACK_DEBUFF_R2           = 52533,
     SPELL_ROGUE_RELENTLESS_STRIKES            = 14181,
@@ -246,13 +247,47 @@ struct spell_rogue_blackjack : public SpellScript, public AuraScript
 
     void OnHit(Spell* spell, SpellMissInfo missInfo) const override
     {
-        if (missInfo != SPELL_MISS_RESIST && missInfo != SPELL_MISS_IMMUNE && missInfo != SPELL_MISS_IMMUNE2)
-            return;
-
         if (!IsSapOrBlind(spell->m_spellInfo))
             return;
 
+        if (missInfo == SPELL_MISS_NONE || missInfo == SPELL_MISS_EVADE || missInfo == SPELL_MISS_REFLECT)
+            return;
+
         CastBlackjackDebuff(spell->m_casterUnit, spell->GetUnitTarget());
+    }
+
+    void OnAfterHit(Spell* spell) const override
+    {
+        if (!IsSapOrBlind(spell->m_spellInfo))
+            return;
+
+        Unit* caster = spell->m_casterUnit;
+        Unit* target = spell->GetUnitTarget();
+        if (!caster || !target || caster == target || !target->IsAlive())
+            return;
+
+        bool const isSap = spell->m_spellInfo->IsFitToFamily<SPELLFAMILY_ROGUE, CF_ROGUE_SAP>();
+        SpellEffectIndex const controlEffect = isSap ? EFFECT_INDEX_0 : EFFECT_INDEX_1;
+        SpellAuraHolder* holder = target->GetSpellAuraHolder(spell->m_spellInfo->Id, caster->GetObjectGuid());
+        Aura* controlAura = holder ? holder->GetAuraByEffectIndex(controlEffect) : nullptr;
+
+        // A hit can still fail to apply the control effect (for example at full diminishing returns).
+        if (!spell->WasAuraEffectApplied(controlEffect))
+        {
+            CastBlackjackDebuff(caster, target);
+            return;
+        }
+
+        if (!isSap || !caster->IsPlayer() || !controlAura || !controlAura->IsApplied())
+            return;
+
+        // Restore Stealth only for a successful Sap without re-enabling general attack procs.
+        Aura* blackjack = caster->GetAura(SPELL_ROGUE_BLACKJACK_R2, EFFECT_INDEX_0);
+        if (!blackjack)
+            blackjack = caster->GetAura(SPELL_ROGUE_BLACKJACK_R1, EFFECT_INDEX_0);
+
+        if (blackjack && roll_chance_u(blackjack->GetSpellProto()->procChance))
+            caster->CastSpell(caster, SPELL_ROGUE_BLACKJACK_STEALTH, true, nullptr, blackjack);
     }
 
     void OnBeforeProc(Spell* spell, Unit* /*target*/, SpellMissInfo /*missInfo*/, uint32& procAttacker, uint32& procVictim, uint32& procEx, bool& /*triggerWeaponProcs*/) const override
@@ -270,8 +305,15 @@ struct spell_rogue_blackjack : public SpellScript, public AuraScript
         if (apply || !IsSapOrBlind(aura->GetSpellProto()))
             return;
 
+        // Blind has a separate slow effect; only the control aura ending should trigger Blackjack.
+        bool const isSap = aura->GetSpellProto()->IsFitToFamily<SPELLFAMILY_ROGUE, CF_ROGUE_SAP>();
+        SpellEffectIndex const controlEffect = isSap ? EFFECT_INDEX_0 : EFFECT_INDEX_1;
+        if (aura->GetEffIndex() != controlEffect || aura->GetHolder()->GetAuraByEffectIndex(controlEffect))
+            return;
+
         AuraRemoveMode const removeMode = aura->GetRemoveMode();
-        if (removeMode != AURA_REMOVE_BY_EXPIRE && removeMode != AURA_REMOVE_BY_DEFAULT && removeMode != AURA_REMOVE_BY_CANCEL)
+        if (removeMode != AURA_REMOVE_BY_EXPIRE && removeMode != AURA_REMOVE_BY_DEFAULT &&
+            removeMode != AURA_REMOVE_BY_CANCEL && removeMode != AURA_REMOVE_BY_DISPEL)
             return;
 
         CastBlackjackDebuff(aura->GetCaster(), aura->GetTarget());

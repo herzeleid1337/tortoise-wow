@@ -114,6 +114,21 @@ SpellSpecific Spells::GetSpellSpecific(uint32 spellId)
             if (spellInfo->IsSealSpell())
                 return SPELL_SEAL;
 
+            // Hands still share the old blessing family flags, including
+            // Hand of Sacrifice which has no dedicated family flag.
+            switch (spellInfo->Id)
+            {
+                case 1044:  // Hand of Freedom
+                case 1022:  // Hand of Protection (Rank 1)
+                case 5599:  // Hand of Protection (Rank 2)
+                case 10278: // Hand of Protection (Rank 3)
+                case 6940:  // Hand of Sacrifice (Rank 1)
+                case 20729: // Hand of Sacrifice (Rank 2)
+                    return SPELL_HAND;
+                default:
+                    break;
+            }
+
             if (spellInfo->IsFitToFamilyMask(UI64LIT(0x0000000010000100)))
                 return SPELL_BLESSING;
 
@@ -780,8 +795,12 @@ float SpellEntry::CalculateCustomCoefficient(WorldObject const* caster, DamageEf
 
 bool SpellEntry::CanTriggerWeaponProcs() const
 {
+    // Sap and Blind must not activate weapon effects or poisons.
+    if (IsFitToFamily<SPELLFAMILY_ROGUE, CF_ROGUE_SAP>() || Id == 2094)
+        return false;
+
     // All weapon based abilities can trigger weapon procs,
-    // even if they do no damage, or break on damage, like Sap.
+    // even if they do no damage.
     // https://www.youtube.com/watch?v=klMsyF_Kz5o
     if (EquippedItemClass == ITEM_CLASS_WEAPON && rangeIndex == SPELL_RANGE_IDX_COMBAT)
         return true;
