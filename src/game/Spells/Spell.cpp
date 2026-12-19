@@ -1454,7 +1454,7 @@ void Spell::DoAllEffectOnTarget(TargetInfo *target)
         float classThreatModifier = pRealUnitCaster && pRealUnitCaster->GetClass() == CLASS_PALADIN ? 0.25f : 0.5f;
 
         if (pRealUnitCaster)
-            unitTarget->GetHostileRefManager().threatAssist(pRealUnitCaster, float(gain) * classThreatModifier * sSpellMgr.GetSpellThreatMultiplier(m_spellInfo), m_spellInfo);
+            unitTarget->GetHostileRefManager().threatAssist(pRealUnitCaster, float(gain) * classThreatModifier * sSpellMgr.GetSpellThreatMultiplier(m_spellInfo), m_spellInfo, false, true);
     }
     // Do damage and triggers
     else if (m_damage && unitTarget->IsAlive())
@@ -1627,6 +1627,9 @@ void Spell::DoAllEffectOnTarget(TargetInfo *target)
 
         scriptBeforeProc();
 
+        // Fully blocked abilities also need to finish consuming the old block charges
+        // before any new block-triggered auras are applied.
+        AfterHitActions afterHit;
         pRealCaster->ProcDamageAndSpell(unitTarget,
             !m_spellInfo->HasAttribute(SPELL_ATTR_EX3_SUPPRESS_CASTER_PROCS) ? procAttacker : PROC_FLAG_NONE,
             m_spellInfo->HasAttribute(SPELL_ATTR_EX3_SUPPRESS_TARGET_PROCS) ? PROC_FLAG_NONE : procVictim,
@@ -1635,7 +1638,10 @@ void Spell::DoAllEffectOnTarget(TargetInfo *target)
             dmg,
             m_attackType,
             m_spellInfo,
-            this);
+            this,
+            (procEx & PROC_EX_BLOCK) ? &afterHit : nullptr);
+        for (auto const& action : afterHit)
+            action();
     }
 
     if (triggerWeaponProcs)
@@ -5456,7 +5462,8 @@ void Spell::HandleThreatSpells()
 
         // positive spells distribute threat among all units that are in combat with target, like healing
         if (positive)
-            target->GetHostileRefManager().threatAssist(m_casterUnit /*real_caster ??*/, threat, m_spellInfo);
+            target->GetHostileRefManager().threatAssist(m_casterUnit /*real_caster ??*/, threat, m_spellInfo, false,
+                m_spellInfo->IsHealSpell() || m_spellInfo->HasAura(SPELL_AURA_OBS_MOD_HEALTH));
         // for negative spells threat gets distributed among affected targets
         else
         {

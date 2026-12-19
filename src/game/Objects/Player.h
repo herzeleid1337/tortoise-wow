@@ -177,6 +177,7 @@ struct SpellModifier
     SpellModifier(SpellModOp _op, SpellModType _type, int32 _value, Aura* aura, int16 _charges = 0);
 
     bool isAffectedOnSpell(SpellEntry const* spell) const;
+    uint64 GetClientMask() const;
 
     SpellModOp   op   : 8;
     SpellModType type : 8;
@@ -3145,6 +3146,7 @@ public:
 
 void AddItemsSetItem(Player*player,Item* item);
 void RemoveItemsSetItem(Player*player,ItemPrototype const* proto);
+void UpdateItemSetSkill(Player* player, uint32 skill);
 
 // "the bodies of template functions must be made available in a header file"
 template <class T> T Player::ApplySpellMod(uint32 spellId, SpellModOp op, T &basevalue, Spell* spell)

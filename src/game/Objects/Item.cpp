@@ -44,53 +44,35 @@ bool HasItemSetSpell(Player const* player, SpellEntry const* spell)
 
     return false;
 }
+
+bool HasEnoughSetItems(ItemSetEntry const* set, uint32 spellId, uint32 itemCount)
+{
+    for (uint32 i = 0; i < 8; ++i)
+        if (set->spells[i] == spellId && set->items_to_triggerspell[i] <= itemCount)
+            return true;
+
+    return false;
 }
 
-void AddItemsSetItem(Player* player, Item* item)
+void UpdateItemSetBonuses(Player* player, ItemSetEffect* eff, ItemSetEntry const* set)
 {
-    ItemPrototype const* proto = item->GetProto();
-    uint32 setid = proto->ItemSet;
+    bool const eligible = eff->item_count && (!set->required_skill_id ||
+        player->GetSkillValue(set->required_skill_id) >= set->required_skill_value);
 
-    ItemSetEntry const* set = sItemSetStore.LookupEntry(setid);
-
-    if (!set)
+    // Remove bonuses whose item count or skill requirement is no longer met.
+    for (auto& spell : eff->spells)
     {
-        sLog.outErrorDb("Item set %u for item (id %u) not found, mods not applied.", setid, proto->ItemId);
+        if (!spell || (eligible && HasEnoughSetItems(set, spell->Id, eff->item_count)))
+            continue;
+
+        SpellEntry const* removedSpell = spell;
+        spell = nullptr;
+        if (!HasItemSetSpell(player, removedSpell))
+            player->ApplyEquipSpell(removedSpell, nullptr, false);
+    }
+
+    if (!eligible)
         return;
-    }
-
-    if (set->required_skill_id && player->GetSkillValue(set->required_skill_id) < set->required_skill_value)
-        return;
-
-    ItemSetEffect* eff = nullptr;
-
-    for (const auto& x : player->m_ItemSetEff)
-    {
-        if (x && x->setid == setid)
-        {
-            eff = x;
-            break;
-        }
-    }
-
-    if (!eff)
-    {
-        eff = new ItemSetEffect;
-        memset(eff, 0, sizeof(ItemSetEffect));
-        eff->setid = setid;
-
-        size_t x = 0;
-        for (; x < player->m_ItemSetEff.size(); x++)
-            if (!player->m_ItemSetEff[x])
-                break;
-
-        if (x < player->m_ItemSetEff.size())
-            player->m_ItemSetEff[x] = eff;
-        else
-            player->m_ItemSetEff.push_back(eff);
-    }
-
-    ++eff->item_count;
 
     for (uint32 x = 0; x < 8; x++)
     {
@@ -116,7 +98,7 @@ void AddItemsSetItem(Player* player, Item* item)
                 SpellEntry const* spellInfo = sSpellMgr.GetSpellEntry(set->spells[x]);
                 if (!spellInfo)
                 {
-                    sLog.outError("WORLD: unknown spell id %u in items set %u effects", set->spells[x], setid);
+                    sLog.outError("WORLD: unknown spell id %u in items set %u effects", set->spells[x], eff->setid);
                     break;
                 }
 
@@ -129,6 +111,52 @@ void AddItemsSetItem(Player* player, Item* item)
             }
         }
     }
+}
+}
+
+void AddItemsSetItem(Player* player, Item* item)
+{
+    ItemPrototype const* proto = item->GetProto();
+    uint32 setid = proto->ItemSet;
+
+    ItemSetEntry const* set = sItemSetStore.LookupEntry(setid);
+
+    if (!set)
+    {
+        sLog.outErrorDb("Item set %u for item (id %u) not found, mods not applied.", setid, proto->ItemId);
+        return;
+    }
+
+    ItemSetEffect* eff = nullptr;
+
+    for (const auto& x : player->m_ItemSetEff)
+    {
+        if (x && x->setid == setid)
+        {
+            eff = x;
+            break;
+        }
+    }
+
+    if (!eff)
+    {
+        eff = new ItemSetEffect;
+        eff->setid = setid;
+
+        size_t x = 0;
+        for (; x < player->m_ItemSetEff.size(); x++)
+            if (!player->m_ItemSetEff[x])
+                break;
+
+        if (x < player->m_ItemSetEff.size())
+            player->m_ItemSetEff[x] = eff;
+        else
+            player->m_ItemSetEff.push_back(eff);
+    }
+
+    // Equipped pieces still count while the profession requirement is unmet.
+    ++eff->item_count;
+    UpdateItemSetBonuses(player, eff, set);
 }
 
 void RemoveItemsSetItem(Player* player, ItemPrototype const* proto)
@@ -154,39 +182,30 @@ void RemoveItemsSetItem(Player* player, ItemPrototype const* proto)
         }
     }
 
-    // can be in case now enough skill requirement for set appling but set has been appliend when skill requirement not enough
     if (!eff)
         return;
 
     --eff->item_count;
-
-    for (uint32 x = 0; x < 8; x++)
-    {
-        if (!set->spells[x])
-            continue;
-
-        // enough for spell
-        if (set->items_to_triggerspell[x] <= eff->item_count)
-            continue;
-
-        for (auto& spell : eff->spells)
-        {
-            if (spell && spell->Id == set->spells[x])
-            {
-                SpellEntry const* removedSpell = spell;
-                spell = nullptr;
-                if (!HasItemSetSpell(player, removedSpell))
-                    player->ApplyEquipSpell(removedSpell, nullptr, false);
-                break;
-            }
-        }
-    }
+    UpdateItemSetBonuses(player, eff, set);
 
     if (!eff->item_count)                                    // all items of a set were removed
     {
         MANGOS_ASSERT(eff == player->m_ItemSetEff[setindex]);
         delete eff;
         player->m_ItemSetEff[setindex] = nullptr;
+    }
+}
+
+void UpdateItemSetSkill(Player* player, uint32 skill)
+{
+    for (ItemSetEffect* eff : player->m_ItemSetEff)
+    {
+        if (!eff)
+            continue;
+
+        if (ItemSetEntry const* set = sItemSetStore.LookupEntry(eff->setid))
+            if (set->required_skill_id == skill)
+                UpdateItemSetBonuses(player, eff, set);
     }
 }
 

@@ -479,6 +479,21 @@ bool SpellModifier::isAffectedOnSpell(SpellEntry const *spell) const
     return spell->IsFitToFamilyMask(mask);
 }
 
+uint64 SpellModifier::GetClientMask() const
+{
+    // The local client still knows the original item set masks. Retain them in
+    // modifier packets while the server uses the narrower Priest set selectors.
+    if (ownerAura && (mask & PRIEST_SET_FAMILY_MASK) &&
+        ownerAura->GetSpellProto()->SpellFamilyName == SPELLFAMILY_PRIEST)
+    {
+        uint64 const originalMask = ownerAura->GetSpellProto()->EffectItemType[ownerAura->GetEffIndex()];
+        if (originalMask)
+            return originalMask;
+    }
+
+    return mask;
+}
+
 //== TradeData =================================================
 
 TradeData* TradeData::GetTraderData() const
@@ -6850,6 +6865,7 @@ bool Player::UpdateSkill(uint32 skill_id, uint32 step)
     if (itr->second.uState != SKILL_NEW)
         itr->second.uState = SKILL_CHANGED;
 
+    UpdateItemSetSkill(this, skill_id);
     return true;
 }
 
@@ -6964,6 +6980,7 @@ bool Player::UpdateSkillPro(uint16 SkillId, int32 Chance, uint32 step)
         SetUInt32Value(valueIndex, MAKE_SKILL_VALUE(new_value, MaxValue));
         if (itr->second.uState != SKILL_NEW)
             itr->second.uState = SKILL_CHANGED;
+        UpdateItemSetSkill(this, SkillId);
 #ifdef ENABLE_ELUNA
         if (Eluna* e = GetEluna())
             e->OnSkillChange(this, SkillId, new_value);
@@ -7184,6 +7201,7 @@ void Player::SetSkill(uint16 id, uint16 currVal, uint16 maxVal, uint16 step /*=0
             if (itr->second.uState != SKILL_NEW)
                 itr->second.uState = SKILL_CHANGED;
 
+            UpdateItemSetSkill(this, id);
             // Learn all spells auto-trained by this skill on change
             UpdateSkillTrainedSpells(id, currVal);
         }
@@ -7213,6 +7231,7 @@ void Player::SetSkill(uint16 id, uint16 currVal, uint16 maxVal, uint16 step /*=0
             else
                 mSkillStatus.erase(itr);
 
+            UpdateItemSetSkill(this, id);
             // Remove all spells dependent on this skill unconditionally
             UpdateSkillTrainedSpells(id, 0);
 
@@ -7287,6 +7306,7 @@ void Player::SetSkill(uint16 id, uint16 currVal, uint16 maxVal, uint16 step /*=0
                         ModifySkillBonus(id, int16(mod->m_amount), true);
                 }
 
+                UpdateItemSetSkill(this, id);
                 // Learn all spells auto-trained by this skill
                 UpdateSkillTrainedSpells(id, currVal);
                 return;
@@ -7354,6 +7374,7 @@ bool Player::ModifySkillBonus(uint16 id, int16 diff, bool permanent/* = false*/)
     else
         SetUInt32Value(bonusIndex, MAKE_SKILL_BONUS((bonusTemporary + diff), bonusPermanent)); // temporary/item bonus stored in low part
 
+    UpdateItemSetSkill(this, id);
     return true;
 }
 
@@ -19613,16 +19634,17 @@ void Player::AddSpellMod(SpellModifier* mod, bool apply)
 void Player::SendSpellMod(SpellModifier const* mod) const
 {
     uint16 Opcode = (mod->type == SPELLMOD_FLAT) ? SMSG_SET_FLAT_SPELL_MODIFIER : SMSG_SET_PCT_SPELL_MODIFIER;
+    uint64 const clientMask = mod->GetClientMask();
 
     for (int eff = 0; eff < 64; ++eff)
     {
         uint64 _mask = uint64(1) << eff;
-        if (!!(mod->mask & _mask))
+        if (clientMask & _mask)
         {
             int32 val = 0;
             for (SpellModList::const_iterator itr = m_spellMods[mod->op].begin(); itr != m_spellMods[mod->op].end(); ++itr)
             {
-                if ((*itr)->type == mod->type && !!((*itr)->mask & _mask))
+                if ((*itr)->type == mod->type && ((*itr)->GetClientMask() & _mask))
                     val += (*itr)->value;
             }
             WorldPacket data(Opcode, (1 + 1 + 4));

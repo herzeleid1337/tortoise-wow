@@ -4306,7 +4306,25 @@ void Aura::HandlePeriodicHeal(bool apply, bool /*Real*/)
     }
 }
 
-uint32 Aura::CalculateDotDamage() const
+uint32 Aura::GetPeriodicDamageAmount(Unit* caster)
+{
+    uint32 const damage = uint32(std::max(m_modifier.m_amount, 0));
+    if (!caster || caster->GetClass() != CLASS_PRIEST || !(GetSpellProto()->GetSpellSchoolMask() & SPELL_SCHOOL_MASK_SHADOW) ||
+        !caster->HasAura(SPELL_PRIEST_EPIPHANY))
+        return damage;
+
+    // Loaded auras retain their damage snapshot but have no saved Epiphany contribution.
+    if (!m_epiphanyTickBonusInitialized)
+    {
+        caster->SpellDamageBonusDone(GetTarget(), GetSpellProto(), GetEffIndex(), damage, DOT,
+            GetStackAmount(), nullptr, true, &m_epiphanyTickBonus);
+        m_epiphanyTickBonusInitialized = true;
+    }
+
+    return damage + m_epiphanyTickBonus;
+}
+
+uint32 Aura::CalculateDotDamage(uint32* epiphanyTickBonus) const
 {
     Unit* target = GetTarget();
     Unit* caster = GetCaster();
@@ -4349,7 +4367,8 @@ uint32 Aura::CalculateDotDamage() const
     {
         // SpellDamageBonusDone for magic spells
         if (spellProto->DmgClass == SPELL_DAMAGE_CLASS_NONE || spellProto->DmgClass == SPELL_DAMAGE_CLASS_MAGIC)
-            damage = caster->SpellDamageBonusDone(target, GetSpellProto(), GetEffIndex(), damage, DOT, GetStackAmount());
+            damage = caster->SpellDamageBonusDone(target, GetSpellProto(), GetEffIndex(), damage, DOT, GetStackAmount(),
+                nullptr, true, epiphanyTickBonus);
         // MeleeDamagebonusDone for weapon based spells
         else
         {
@@ -4386,7 +4405,9 @@ void Aura::HandlePeriodicDamage(bool apply, bool Real)
         if (!GetCaster())
             return;
 
-        m_modifier.m_amount = CalculateDotDamage();
+        m_epiphanyTickBonus = 0;
+        m_modifier.m_amount = CalculateDotDamage(&m_epiphanyTickBonus);
+        m_epiphanyTickBonusInitialized = true;
     }
 }
 
@@ -4412,7 +4433,9 @@ void Aura::HandlePeriodicLeech(bool apply, bool /*Real*/)
         if (!caster)
             return;
 
-        m_modifier.m_amount = caster->SpellDamageBonusDone(GetTarget(), GetSpellProto(), GetEffIndex(), m_modifier.m_amount, DOT, GetStackAmount());
+        m_modifier.m_amount = caster->SpellDamageBonusDone(GetTarget(), GetSpellProto(), GetEffIndex(), m_modifier.m_amount,
+            DOT, GetStackAmount(), nullptr, true, &m_epiphanyTickBonus);
+        m_epiphanyTickBonusInitialized = true;
     }
 }
 
@@ -5935,7 +5958,7 @@ void Aura::PeriodicTick(SpellEntry const* sProto, AuraType auraType, uint32 data
             else
             {
                 if (m_modifier.m_auraname == SPELL_AURA_PERIODIC_DAMAGE)
-                    pdamage = (m_modifier.m_amount > 0 ? uint32(m_modifier.m_amount) : 0);
+                    pdamage = GetPeriodicDamageAmount(pCaster);
                 else
                     pdamage = uint32(target->GetMaxHealth() * (m_modifier.m_amount > 0 ? m_modifier.m_amount : 0) / 100);
             }
@@ -6044,7 +6067,7 @@ void Aura::PeriodicTick(SpellEntry const* sProto, AuraType auraType, uint32 data
             int32 resist = 0;
             CleanDamage cleanDamage =  CleanDamage(0, BASE_ATTACK, MELEE_HIT_NORMAL, 0, 0);
 
-            float fdamage = (m_modifier.m_amount > 0 ? float(m_modifier.m_amount) : 0.0f);
+            float fdamage = float(GetPeriodicDamageAmount(pCaster));
             if (GetAuraScript())
                 GetAuraScript()->OnPeriodicCalculateAmount(this, fdamage);
 
@@ -6170,7 +6193,7 @@ void Aura::PeriodicTick(SpellEntry const* sProto, AuraType auraType, uint32 data
             uint32 procEx = PROC_EX_NORMAL_HIT | PROC_EX_PERIODIC_POSITIVE;
             pCaster->ProcDamageAndSpell(target, procAttacker, procVictim, procEx, gain, originalAmount, BASE_ATTACK, spellProto);
 
-            target->GetHostileRefManager().threatAssist(pCaster, float(gain) * 0.5f * sSpellMgr.GetSpellThreatMultiplier(spellProto), spellProto);
+            target->GetHostileRefManager().threatAssist(pCaster, float(gain) * 0.5f * sSpellMgr.GetSpellThreatMultiplier(spellProto), spellProto, false, true);
 
             // heal for caster damage, warlock's health funnel already cost hps
             if (target != pCaster && spellProto->SpellVisual == 163 &&

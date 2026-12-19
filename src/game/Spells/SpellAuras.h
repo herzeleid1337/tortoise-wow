@@ -479,6 +479,7 @@ class Aura
         int32 GetSkippedTime() const { return GetHolder()->GetSkippedTime(); }
         time_t GetAuraApplyTime() const { return m_applyTime; }
         uint32 GetAuraTicks() const { return m_periodicTick; }
+        uint32 GetPeriodicDamageAmount(Unit* caster);
         int32 GetAuraPeriodicTimer() const { return m_periodicTimer; }
         uint32 GetAuraMaxTicks() const
         {
@@ -583,7 +584,7 @@ class Aura
         void PeriodicTick(SpellEntry const* sProto = nullptr, AuraType auraType = SPELL_AURA_NONE, uint32 data = 0);
         void PeriodicDummyTick();
 
-        uint32 CalculateDotDamage() const;
+        uint32 CalculateDotDamage(uint32* epiphanyTickBonus) const;
         void ReapplyAffectedPassiveAuras();
 
         Modifier m_modifier;
@@ -596,6 +597,8 @@ class Aura
         int32 m_initialAbsorbAmount;                        // snapshot of starting absorb amount for absorb shields
         int32 m_periodicTimer;                              // Timer for periodic auras
         uint32 m_periodicTick;                              // Tick count pass (including current if use in tick code) from aura apply, used for some tick count dependent aura effects
+        uint32 m_epiphanyTickBonus = 0;
+        bool m_epiphanyTickBonusInitialized = false;
 
         AuraRemoveMode m_removeMode:8;                      // Store info for know remove aura reason
 

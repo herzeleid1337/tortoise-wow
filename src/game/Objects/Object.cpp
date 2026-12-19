@@ -4877,8 +4877,11 @@ int32 WorldObject::SpellBaseHealingBonusDone(SpellSchoolMask schoolMask)
  * Calculates caster part of spell damage bonuses,
  * also includes different bonuses dependent from target auras
  */
-uint32 WorldObject::SpellDamageBonusDone(Unit* pVictim, SpellEntry const* spellProto, SpellEffectIndex effectIndex, uint32 pdamage, DamageEffectType damagetype, uint32 stack, Spell* spell)
+uint32 WorldObject::SpellDamageBonusDone(Unit* pVictim, SpellEntry const* spellProto, SpellEffectIndex effectIndex, uint32 pdamage, DamageEffectType damagetype, uint32 stack, Spell* spell, bool applyDamageSpellMods, uint32* epiphanyTickBonus)
 {
+    if (epiphanyTickBonus)
+        *epiphanyTickBonus = 0;
+
     if (!spellProto || !pVictim || damagetype == DIRECT_DAMAGE)
         return pdamage;
 
@@ -4897,7 +4900,7 @@ uint32 WorldObject::SpellDamageBonusDone(Unit* pVictim, SpellEntry const* spellP
     if (pUnit && GetTypeId() == TYPEID_UNIT && ((Creature*)this)->IsTotem() && ((Totem*)this)->GetTotemType() != TOTEM_STATUE)
     {
         if (Unit* owner = pUnit->GetOwner())
-            return owner->SpellDamageBonusDone(pVictim, spellProto, effectIndex, pdamage, damagetype, stack, spell);
+            return owner->SpellDamageBonusDone(pVictim, spellProto, effectIndex, pdamage, damagetype, stack, spell, applyDamageSpellMods, epiphanyTickBonus);
     }
 
     float DoneTotalMod = 1.0f;
@@ -5035,6 +5038,19 @@ uint32 WorldObject::SpellDamageBonusDone(Unit* pVictim, SpellEntry const* spellP
     // Done fixed damage bonus auras
     int32 DoneAdvertisedBenefit = SpellBaseDamageBonusDone(spellProto->GetSpellSchoolMask());
 
+    // Epiphany is the one spell power contribution that is evaluated per tick.
+    // Snapshot the damage without it and its separately scaled contribution.
+    int32 epiphanySpellPower = 0;
+    if (epiphanyTickBonus && damagetype == DOT && pUnit && pUnit->IsPlayer() &&
+        pUnit->GetClass() == CLASS_PRIEST && (spellProto->GetSpellSchoolMask() & SPELL_SCHOOL_MASK_SHADOW))
+    {
+        if (SpellEntry const* epiphany = sSpellMgr.GetSpellEntry(SPELL_PRIEST_EPIPHANY))
+            epiphanySpellPower = epiphany->CalculateSimpleValue(EFFECT_INDEX_0);
+
+        if (Aura const* activeEpiphany = pUnit->GetAura(SPELL_PRIEST_EPIPHANY, EFFECT_INDEX_0))
+            DoneAdvertisedBenefit -= activeEpiphany->GetModifier()->m_amount;
+    }
+
     // Add flat bonus from spell damage versus
     if (pUnit)
         DoneAdvertisedBenefit += pUnit->GetTotalAuraModifierByMiscMask(SPELL_AURA_MOD_FLAT_SPELL_DAMAGE_VERSUS, creatureTypeMask);
@@ -5044,16 +5060,32 @@ uint32 WorldObject::SpellDamageBonusDone(Unit* pVictim, SpellEntry const* spellP
     if (GetTypeId() == TYPEID_UNIT && ((Creature*)this)->IsPet())
         DoneAdvertisedBenefit += ((Pet*)this)->GetBonusDamage();
 
+    // Apply the same coefficient and caster modifiers to both snapshots.
+    float damageWithEpiphany = 0.0f;
+    if (epiphanySpellPower)
+    {
+        int32 const totalWithEpiphany = SpellBonusWithCoeffs(spellProto, effectIndex, DoneTotal,
+            DoneAdvertisedBenefit + epiphanySpellPower, 0, damagetype, true, this, spell);
+        damageWithEpiphany = (int32(pdamage) + (totalWithEpiphany + DoneTotalNoCoeff) * int32(stack)) * DoneTotalMod;
+    }
+
     // apply ap bonus and benefit affected by spell power implicit coeffs and spell level penalties
     DoneTotal = SpellBonusWithCoeffs(spellProto, effectIndex, DoneTotal, DoneAdvertisedBenefit, 0, damagetype, true, this, spell);
 
     float tmpDamage = (int32(pdamage) + (DoneTotal + DoneTotalNoCoeff) * int32(stack)) * DoneTotalMod;
     // apply spellmod to Done damage (flat and pct)
-    if (pUnit)
+    if (pUnit && applyDamageSpellMods)
     {
         if (Player* modOwner = pUnit->GetSpellModOwner())
+        {
             modOwner->ApplySpellMod(spellProto->Id, damagetype == DOT ? SPELLMOD_DOT : SPELLMOD_DAMAGE, tmpDamage, spell);
+            if (epiphanySpellPower)
+                modOwner->ApplySpellMod(spellProto->Id, SPELLMOD_DOT, damageWithEpiphany);
+        }
     }
+
+    if (epiphanySpellPower && damageWithEpiphany > tmpDamage)
+        *epiphanyTickBonus = uint32(std::max(damageWithEpiphany, 0.0f)) - uint32(std::max(tmpDamage, 0.0f));
 
     //DEBUG_UNIT(this, DEBUG_SPELLS_DAMAGE, "SpellDmgBonus[spell=%u]: (base=%u + %i) * %f. SP=%i", spellProto->Id, pdamage, DoneTotal, DoneTotalMod, DoneAdvertisedBenefit);
     return tmpDamage > 0 ? uint32(tmpDamage) : 0;
