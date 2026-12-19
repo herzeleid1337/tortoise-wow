@@ -651,6 +651,7 @@ class Unit : public WorldObject
         void HandleEmote(uint32 emote_id);                  // auto-select command/state
         void HandleEmoteCommand(uint32 emote_id);
         void HandleEmoteState(uint32 emote_id);
+        void SetFearCower(bool apply);
                                                                                // debug.
         void Debug(uint32 debugType, const char* str, ...) const ATTR_PRINTF(3, 4);
         void SetDebugger(ObjectGuid playerGuid, uint32 flags)
@@ -1491,6 +1492,11 @@ class Unit : public WorldObject
         float m_casterChaseDistance;
         float m_speed_rate[MAX_MOVE_TYPE];
         float m_jumpInitialSpeed = 0;
+        bool m_fearCowering = false;
+        uint32 m_emoteBeforeFearCower = 0;
+        bool m_fearAttackVisualSuppressed = false;
+        void UpdateFearCower();
+        void UpdateFearAttackVisual(bool feared);
         void UpdateSplineMovement(uint32 t_diff);
     protected:
         MotionMaster i_motionMaster;

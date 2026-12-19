@@ -60,6 +60,7 @@
 #include "CreatureGroups.h"
 #include "Logging/DatabaseLogger.hpp"
 #include "PerfStats.h"
+#include <cmath>
 
 #ifdef ENABLE_ELUNA
 #include "LuaEngine.h"
@@ -3252,7 +3253,7 @@ bool Map::GetWalkHitPosition(Transport* transport, float srcX, float srcY, float
         (int*)&pointCount,
         20,                  // maximum number of points/polygons to use
         DT_STRAIGHTPATH_ALL_CROSSINGS);
-    if (dtStatusFailed(result))
+    if (dtStatusFailed(result) || !pointCount)
         return false;
     // Add 1y height, because navmesh height is not very precise.
     Vector3 dstPos = Vector3(srcX, srcY, srcZ + 1.0f);
@@ -3327,9 +3328,10 @@ bool Map::GetWalkRandomPosition(Transport* transport, float& x, float& y, float&
 
     // Find a valid position nearby.
     float endPosition[3];
-    float point[3] = { y, z, x };
+    float center[3] = { y, z, x };
     if (transport)
-        transport->CalculatePassengerOffset(point[2], point[0], point[1]);
+        transport->CalculatePassengerOffset(center[2], center[0], center[1]);
+    float point[3] = { center[0], center[1], center[2] };
 
     bool mmapsCorrect = false;
 
@@ -3358,11 +3360,21 @@ bool Map::GetWalkRandomPosition(Transport* transport, float& x, float& y, float&
                 continue;
             }
 
-            // Random point may be at a bigger distance than allowed
-            float d = sqrt(pow(x - point[2], 2) + pow(y - point[0], 2));
-            endPosition[0] = y + radius * (y - point[0]) / d;
-            endPosition[1] = z;
-            endPosition[2] = x + radius * (x - point[2]) / d;
+            // Both the center and the sampled point are in the navigation mesh's coordinate system.
+            float dx = point[2] - center[2];
+            float dy = point[0] - center[0];
+            float d = std::sqrt(dx * dx + dy * dy);
+            if (d <= 0.0f)
+            {
+                mmapsCorrect = false;
+                continue;
+            }
+
+            // On a transport, stay in the direction of the reachable sampled polygon.
+            float distance = transport ? std::min(radius, d) : -radius;
+            endPosition[0] = center[0] + distance * dy / d;
+            endPosition[1] = center[1];
+            endPosition[2] = center[2] + distance * dx / d;
             float t = 0.0f;
             dtPolyRef visited[10] = { 0 };
             int visitedCount = 0;
@@ -3386,6 +3398,9 @@ bool Map::GetWalkRandomPosition(Transport* transport, float& x, float& y, float&
 
     if (!mmapsCorrect)
     {
+        if (transport && m_navMeshQuery)
+            return false;
+
         Geometry::GetNearPoint2DAroundPosition(point[2], point[0], endPosition[2], endPosition[0], radius, frand(0, M_PI_F * 2));
         endPosition[1] = point[1];
     }

@@ -371,6 +371,7 @@ void Unit::Update(uint32 update_diff, uint32 p_time)
     CheckPendingMovementChanges();
     UpdateSplineMovement(p_time);
     GetMotionMaster()->UpdateMotion(p_time);
+    UpdateFearCower();
     if (GetMotionMaster()->NeedsAsyncUpdate() && IsInWorld())
     {
         if (sWorld.getConfig(CONFIG_UINT32_CONTINENTS_MOTIONUPDATE_THREADS) && GetMap()->IsContinent())
@@ -644,7 +645,7 @@ void Unit::RemoveSpellsCausingAura(AuraType auraType, SpellAuraHolder* except)
 // Nostalrius
 void Unit::RemoveFearEffectsByDamageTaken(uint32 damage, uint32 exceptSpellId, DamageEffectType damagetype)
 {
-    if (!HasAuraType(SPELL_AURA_MOD_FEAR))
+    if (!damage || !HasAuraType(SPELL_AURA_MOD_FEAR))
         return;
     if (IsPlayer() && ToPlayer()->HasOption(PLAYER_CHEAT_UNRANDOMIZE))
         return;
@@ -677,8 +678,8 @@ void Unit::RemoveFearEffectsByDamageTaken(uint32 damage, uint32 exceptSpellId, D
 
     for (AuraList::const_iterator iter = m_modAuras[SPELL_AURA_MOD_FEAR].begin(); iter != m_modAuras[SPELL_AURA_MOD_FEAR].end();)
     {
-        // skip `except` aura
-        if ((*iter)->GetId() == exceptSpellId)
+        // Protect the fear applied by the damaging spell. Flash Bomb (5134) also lasts through damage.
+        if ((*iter)->GetId() == exceptSpellId || (*iter)->GetId() == 5134)
         {
             ++iter;
             continue;
@@ -688,8 +689,7 @@ void Unit::RemoveFearEffectsByDamageTaken(uint32 damage, uint32 exceptSpellId, D
         {
             case MECHANIC_FEAR:
             case MECHANIC_TURN: // [Turn Undead] #2878
-                // only fears with proc flags mention that damage may interrupt the effect on tooltip
-                // example: Flash Bomb does not break on damage
+                // Fears with proc flags generally mention that damage may interrupt the effect.
                 canRemoveAura = (*iter)->GetSpellProto()->procFlags;
                 break;
         }
@@ -782,12 +782,7 @@ uint32 Unit::DealDamage(Unit* pVictim, uint32 damage, CleanDamage const* cleanDa
             // Damage received under shield for example.
             if (cleanDamage->absorb)
             {
-                if (!spellProto || !spellProto->IsAuraAddedBySpell(SPELL_AURA_MOD_FEAR))
-                {
-                    if (!(IsCreature() && ((Creature*)this)->IsWorldBoss()))
-                        pVictim->RemoveFearEffectsByDamageTaken(cleanDamage->absorb, spellProto ? spellProto->Id : 0, damagetype);
-                }
-
+                // Fully absorbed damage cannot break fear through the damage-based chance.
                 pVictim->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_DAMAGE, spellProto ? spellProto->Id : 0, true);
 
                 // interrupt spells like trying to mount even through absorb shields
@@ -803,11 +798,8 @@ uint32 Unit::DealDamage(Unit* pVictim, uint32 damage, CleanDamage const* cleanDa
         return 0;
     }
 
-    if (!spellProto || !spellProto->IsAuraAddedBySpell(SPELL_AURA_MOD_FEAR))
-    {
-        if (!(IsCreature() && ((Creature*)this)->IsWorldBoss()))
-            pVictim->RemoveFearEffectsByDamageTaken(damage, spellProto ? spellProto->Id : 0, damagetype);
-    }
+    if (!(IsCreature() && ((Creature*)this)->IsWorldBoss()))
+        pVictim->RemoveFearEffectsByDamageTaken(damage, spellProto ? spellProto->Id : 0, damagetype);
 
     uint32 health = pVictim->GetHealth();
     // m_duel ends when player has 1 or less hp
@@ -1976,6 +1968,72 @@ void Unit::HandleEmoteState(uint32 emote_id)
     SetUInt32Value(UNIT_NPC_EMOTESTATE, emote_id);
 }
 
+void Unit::SetFearCower(bool apply)
+{
+    if (apply == m_fearCowering)
+        return;
+
+    uint32 currentEmote = GetUInt32Value(UNIT_NPC_EMOTESTATE);
+    if (apply)
+    {
+        if (currentEmote == EMOTE_STATE_COWER)
+            return;
+
+        m_emoteBeforeFearCower = currentEmote;
+        HandleEmoteState(EMOTE_STATE_COWER);
+    }
+    else if (currentEmote == EMOTE_STATE_COWER)
+        HandleEmoteState(m_emoteBeforeFearCower);
+
+    m_fearCowering = apply;
+
+    if (currentEmote != GetUInt32Value(UNIT_NPC_EMOTESTATE))
+        SendForcedObjectUpdate();
+}
+
+void Unit::UpdateFearCower()
+{
+    if (!m_fearCowering && !m_fearAttackVisualSuppressed && !HasUnitState(UNIT_STAT_FLEEING | UNIT_STAT_STUNNED))
+        return;
+
+    bool spellFear = IsAlive() && HasUnitState(UNIT_STAT_FLEEING) &&
+        HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_FLEEING) &&
+        HasAuraType(SPELL_AURA_MOD_FEAR);
+
+    // Intimidating Shout's primary target is held in place by a separate stun aura.
+    bool stationaryFear = IsAlive() && HasUnitState(UNIT_STAT_STUNNED) &&
+        HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_STUNNED) && HasAura(20511, EFFECT_INDEX_0);
+
+    UpdateFearAttackVisual(spellFear || stationaryFear);
+
+    // Update even when control effects prevent the movement generator from updating.
+    bool shouldCower = movespline->Finalized() && (stationaryFear ||
+        (spellFear && !HasUnitState(UNIT_STAT_CAN_NOT_MOVE | UNIT_STAT_CONFUSED | UNIT_STAT_PENDING_STUNNED | UNIT_STAT_PENDING_ROOT) &&
+         !IsRooted() && GetMotionMaster()->GetCurrentMovementGeneratorType() == FLEEING_MOTION_TYPE));
+
+    SetFearCower(shouldCower);
+}
+
+void Unit::UpdateFearAttackVisual(bool feared)
+{
+    if (!IsCreature() || m_fearAttackVisualSuppressed == feared)
+        return;
+
+    Unit* victim = GetVictim();
+    bool meleeAttacking = IsAlive() && IsInCombat() && HasUnitState(UNIT_STAT_MELEE_ATTACKING) &&
+        victim && victim->IsAlive() && victim->IsInWorld();
+
+    if (feared && !meleeAttacking)
+        return;
+
+    // Only change the client attack presentation. Keep the victim and combat state intact.
+    m_fearAttackVisualSuppressed = feared;
+    if (feared)
+        SendMeleeAttackStop(victim);
+    else if (meleeAttacking)
+        SendMeleeAttackStart(victim);
+}
+
 void Unit::HandleEmote(uint32 emote_id)
 {
     if (!emote_id)
@@ -2685,6 +2743,9 @@ uint32 Unit::CalculateDamage(WeaponAttackType attType, bool normalized, uint8 in
 
 void Unit::SendMeleeAttackStart(Unit* pVictim) const
 {
+    if (m_fearAttackVisualSuppressed)
+        return;
+
     WorldPacket data(SMSG_ATTACKSTART, 8 + 8);
     data << GetObjectGuid();
     data << pVictim->GetObjectGuid();
@@ -7771,11 +7832,22 @@ void Unit::SetSpeedRate(UnitMoveType mtype, float rate)
     if (m_speed_rate[mtype] == rate && !HasPendingMovementChange(changeType))
         return;
 
-    if (IsMovedByPlayer() && IsInWorld())
+    bool clientControlled = IsMovedByPlayer();
+    if (mtype == MOVE_RUN && IsPlayer() && HasUnitState(UNIT_STAT_FLEEING) && HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_FLEEING))
+    {
+        // Fear drives movement from the server, including before the first spline and between runs.
+        // Supersede any run speed request sent before the client lost control.
+        clientControlled = false;
+        m_pendingMovementChanges.erase(std::remove_if(m_pendingMovementChanges.begin(), m_pendingMovementChanges.end(),
+            [changeType](PlayerMovementPendingChange const& change) { return change.movementChangeType == changeType; }),
+            m_pendingMovementChanges.end());
+    }
+
+    if (clientControlled && IsInWorld())
         MovementPacketSender::AddSpeedChangeToController(this, mtype, rate);
-    else if (IsMovedByPlayer() && !IsInWorld()) // (1)
+    else if (clientControlled && !IsInWorld()) // (1)
         SetSpeedRateReal(mtype, rate);
-    else // <=> if(!IsMovedByPlayer())
+    else
     {
         SetSpeedRateReal(mtype, rate);
         MovementPacketSender::SendSpeedChangeToAll(this, mtype, rate);
@@ -9678,6 +9750,7 @@ void Unit::StopMoving(bool force)
         if (Transport* t = GetTransport())
             init.SetTransport(t->GetGUIDLow());
         init.SetStop(); // Will trigger CMSG_MOVE_SPLINE_DONE from client.
+        init.SetVelocity(1.0f); // A stationary stop packet must be valid even at zero movement speed.
         init.Launch();
 
         DisableSpline();
