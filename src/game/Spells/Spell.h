@@ -417,6 +417,8 @@ class Spell
         bool m_isCustomSpell = false;
 
         bool m_addThreat = true;
+        bool WasChannelShortened() const { return m_channelShortened; }
+        int32 GetMageRiftFeedbackDamagePct() const { return m_mageRiftFeedbackDamagePct; }
 
         SpellEntry const* m_originalSpellInfo = nullptr; // For auto down-ranking aura case, we send this in cast result packet
         SpellEntry const* m_triggeredBySpellInfo;
@@ -693,6 +695,10 @@ class Spell
 
         uint32 m_spellState = SPELL_STATE_NULL;
         uint32 m_timer = 0;
+        bool m_mageNotThereCast = false;
+        bool m_mageBlizzardProtected = false;
+        bool m_channelShortened = false;
+        int32 m_mageRiftFeedbackDamagePct = 0;
     public:
         uint32 m_triggeredByAuraBasePoints = 0;
     protected:

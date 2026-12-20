@@ -56,6 +56,8 @@ class DynamicObject : public WorldObject
         float GetRadius() const { return m_radius; }
         DynamicObjectType GetType() const { return (DynamicObjectType)GetByteValue(DYNAMICOBJECT_BYTES,0); }
         uint32 GetAffectedCount() const { return m_affected.size(); }
+        void SetMageNotThereCast(bool value) { m_mageNotThereCast = value; }
+        bool IsMageNotThereCast() const { return m_mageNotThereCast; }
         bool NeedsRefresh(Unit *unit) const;
         void AddAffected(Unit* unit);
         void RemoveAffected(Unit* unit);
@@ -83,6 +85,7 @@ class DynamicObject : public WorldObject
         int32 m_aliveDuration;
         float m_radius;                                     // radius apply persistent effect, 0 = no persistent effect
         bool m_positive;
+        bool m_mageNotThereCast = false;
         AffectedMap m_affected;
     private:
         GridReference<DynamicObject> m_gridRef;

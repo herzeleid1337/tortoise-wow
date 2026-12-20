@@ -4293,12 +4293,21 @@ void WorldObject::SendHealSpellLog(Unit const* pVictim, uint32 SpellID, uint32 D
     SendMessageToSet(&data, true);
 }
 
-void WorldObject::EnergizeBySpell(Unit* pVictim, uint32 spellId, uint32 amount, Powers powerType)
+void WorldObject::EnergizeBySpell(Unit* pVictim, uint32 spellId, uint32 amount, Powers powerType, bool addThreat)
 {
+    // Coalesced Mana explicitly restores 3% maximum mana during Arcane Power.
+    // Exempt that energize alone from Arcane Power's penalty; all other mana
+    // gains and all other mana gain modifiers retain their usual behavior.
+    int32 ignoredManaGainModifier = 0;
+    if (spellId == 52581 && pVictim->HasAura(52580))
+        if (Aura const* arcanePower = pVictim->GetAura(12042, EFFECT_INDEX_2))
+            if (arcanePower->IsApplied() && arcanePower->GetModifier()->m_auraname == SPELL_AURA_MOD_MANA_GAIN_PERCENT)
+                ignoredManaGainModifier = arcanePower->GetModifier()->m_amount;
+
     uint32 logAmount = amount;
     if (powerType == POWER_MANA && logAmount)
     {
-        int32 const manaGainMod = pVictim->GetTotalAuraModifier(SPELL_AURA_MOD_MANA_GAIN_PERCENT);
+        int32 const manaGainMod = pVictim->GetTotalAuraModifier(SPELL_AURA_MOD_MANA_GAIN_PERCENT) - ignoredManaGainModifier;
         if (manaGainMod)
         {
             float const multiplier = std::max(0.0f, (100.0f + manaGainMod) / 100.0f);
@@ -4309,7 +4318,7 @@ void WorldObject::EnergizeBySpell(Unit* pVictim, uint32 spellId, uint32 amount, 
     SendEnergizeSpellLog(pVictim, spellId, logAmount, powerType);
 
     // Turtle: threat from power gains as per RMJ's explanations
-    if (Unit* pUnit = ToUnit())
+    if (Unit* pUnit = addThreat ? ToUnit() : nullptr)
     {
         float multiplier;
         switch (powerType)
@@ -4325,7 +4334,7 @@ void WorldObject::EnergizeBySpell(Unit* pVictim, uint32 spellId, uint32 amount, 
     }
 
     // needs to be called after sending spell log
-    pVictim->ModifyPower(powerType, amount);
+    pVictim->ModifyPower(powerType, amount, ignoredManaGainModifier);
 }
 
 void WorldObject::SendEnergizeSpellLog(Unit const* pVictim, uint32 SpellID, uint32 Damage, Powers powertype) const
@@ -4721,7 +4730,12 @@ uint32 WorldObject::MeleeDamageBonusDone(Unit* pVictim, uint32 pdamage, WeaponAt
     if (spellProto && pUnit)
     {
         if (Player* modOwner = pUnit->GetSpellModOwner())
+        {
+            float const riftFeedback = spell && damagetype != DOT && spell->m_spellInfo == spellProto ?
+                tmpDamage * spell->GetMageRiftFeedbackDamagePct() / 100.0f : 0.0f;
             modOwner->ApplySpellMod(spellProto->Id, damagetype == DOT ? SPELLMOD_DOT : SPELLMOD_DAMAGE, tmpDamage, spell);
+            tmpDamage += riftFeedback;
+        }
     }
 
     // bonus result can be negative
@@ -5078,7 +5092,12 @@ uint32 WorldObject::SpellDamageBonusDone(Unit* pVictim, SpellEntry const* spellP
     {
         if (Player* modOwner = pUnit->GetSpellModOwner())
         {
+            // Add Rift Feedback against the same unmodified damage as the
+            // other percentage spell modifiers, including damage talents.
+            float const riftFeedback = spell && damagetype != DOT && spell->m_spellInfo == spellProto ?
+                tmpDamage * spell->GetMageRiftFeedbackDamagePct() / 100.0f : 0.0f;
             modOwner->ApplySpellMod(spellProto->Id, damagetype == DOT ? SPELLMOD_DOT : SPELLMOD_DAMAGE, tmpDamage, spell);
+            tmpDamage += riftFeedback;
             if (epiphanySpellPower)
                 modOwner->ApplySpellMod(spellProto->Id, SPELLMOD_DOT, damageWithEpiphany);
         }

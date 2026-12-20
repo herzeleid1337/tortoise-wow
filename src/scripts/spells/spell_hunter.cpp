@@ -454,6 +454,15 @@ struct spell_hunter_kill_command_damage : public SpellScript
 
 struct spell_hunter_volley : public AuraScript
 {
+    int32 m_setDamagePct = 0;
+
+    void OnAuraInit(Aura* aura) override
+    {
+        if (Unit* caster = aura->GetCaster())
+            if (Aura* setBonus = caster->GetAura(23566, EFFECT_INDEX_1); setBonus && setBonus->IsApplied())
+                m_setDamagePct = setBonus->GetModifier()->m_amount;
+    }
+
     void OnPeriodicDamageCalculateAmount(Aura* aura, float& amount) override
     {
         Unit* caster = aura->GetCaster();
@@ -470,7 +479,23 @@ struct spell_hunter_volley : public AuraScript
                 return;
         }
 
-        amount += caster->GetTotalAttackPowerValue(RANGED_ATTACK) * coefficient;
+        // The base periodic damage already includes the set's DOT modifier.
+        // Apply it to the RAP contribution that is calculated at tick time as well.
+        float attackPowerDamage = caster->GetTotalAttackPowerValue(RANGED_ATTACK) * coefficient;
+        if (m_setDamagePct)
+            attackPowerDamage *= (100 + m_setDamagePct) / 100.0f;
+        amount += attackPowerDamage;
+    }
+};
+
+struct spell_hunter_damaging_set_proc : public AuraScript
+{
+    std::optional<SpellAuraProcResult> OnProc(Unit* /*owner*/, Unit* /*victim*/, uint32 damage, int32 /*originalAmount*/, Aura* /*aura*/, SpellEntry const* /*procSpell*/, uint32 /*procFlag*/, uint32 /*procEx*/, uint32 /*cooldown*/) override
+    {
+        if (!damage)
+            return SPELL_AURA_PROC_FAILED;
+
+        return std::nullopt;
     }
 };
 
@@ -1080,6 +1105,7 @@ void AddSC_hunter_spell_scripts()
     RegisterSpellScript("spell_hunter_experimental_ammunition_trigger", &GetSpellScript<spell_hunter_experimental_ammunition_trigger>);
     RegisterAuraScript("spell_hunter_coordinated_assault", &GetAuraScript<spell_hunter_coordinated_assault>);
     RegisterAuraScript("spell_hunter_volley", &GetAuraScript<spell_hunter_volley>);
+    RegisterAuraScript("spell_hunter_damaging_set_proc", &GetAuraScript<spell_hunter_damaging_set_proc>);
     RegisterAuraScript("spell_hunter_experimental_ammunition", &GetAuraScript<spell_hunter_experimental_ammunition>);
     RegisterAuraScript("spell_hunter_lock_and_load", &GetAuraScript<spell_hunter_lock_and_load>);
     RegisterSpellScript("spell_hunter_aimed_shot", &GetSpellScript<spell_hunter_aimed_shot>);

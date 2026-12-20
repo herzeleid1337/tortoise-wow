@@ -826,6 +826,15 @@ void Pet::RegenerateFocus()
         if (itr->GetModifier()->m_miscvalue == int32(POWER_FOCUS))
             addvalue *= (itr->GetModifier()->m_amount + 100) / 100.0f;
 
+    // Trappings of the Unseen Path grants a flat amount per focus regeneration tick.
+    if (Aura* setBonus = GetAura(52685, EFFECT_INDEX_0); setBonus && setBonus->IsApplied() &&
+        setBonus->GetModifier()->m_miscvalue == int32(POWER_FOCUS))
+    {
+        Unit* owner = GetOwner();
+        if (owner && owner->HasAura(52685))
+            addvalue += setBonus->GetModifier()->m_amount;
+    }
+
     ModifyPower(POWER_FOCUS, (int32)addvalue);
 }
 

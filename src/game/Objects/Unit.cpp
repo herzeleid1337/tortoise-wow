@@ -6916,14 +6916,14 @@ int32 Unit::ModifyHealth(int32 dVal)
     return gain;
 }
 
-int32 Unit::ModifyPower(Powers power, int32 dVal)
+int32 Unit::ModifyPower(Powers power, int32 dVal, int32 ignoredManaGainModifier)
 {
     if (dVal == 0)
         return 0;
 
     if (power == POWER_MANA && dVal > 0)
     {
-        int32 const manaGainMod = GetTotalAuraModifier(SPELL_AURA_MOD_MANA_GAIN_PERCENT);
+        int32 const manaGainMod = GetTotalAuraModifier(SPELL_AURA_MOD_MANA_GAIN_PERCENT) - ignoredManaGainModifier;
         if (manaGainMod)
         {
             float const multiplier = std::max(0.0f, (100.0f + manaGainMod) / 100.0f);
