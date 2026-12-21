@@ -1537,8 +1537,9 @@ void Spell::EffectPowerDrain(SpellEffectIndex eff_idx)
     info.powerDrain.amount = new_damage;
     info.powerDrain.multiplier = 0.0f;
 
-    // Don`t restore from self drain
-    if (drain_power == POWER_MANA && m_caster != unitTarget)
+    // Nathrezim's Siphon Life bonus restores mana independently of the target's mana drain.
+    // Don't restore from self drain either.
+    if (drain_power == POWER_MANA && m_caster != unitTarget && m_spellInfo->Id != 52629)
     {
         float manaMultiplier = m_spellInfo->EffectMultipleValue[eff_idx];
         if (manaMultiplier == 0)

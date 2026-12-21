@@ -827,6 +827,7 @@ class Unit : public WorldObject
         void CastEnslavedDemonPetAuras();
         void RemoveEnslavedDemonPetAuras();
         void UpdateEnslavedDemonPetStats();
+        int32 GetWarlockPetSetCritDamageBonus() const;
 
         // Apply SpellEffects::EffectSummonPet after ressurecting in BG.
         ObjectGuid EffectSummonPet(uint32 spellId, uint32 petEntry, uint32 petLevel);

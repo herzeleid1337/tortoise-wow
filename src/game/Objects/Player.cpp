@@ -480,6 +480,10 @@ bool SpellModifier::isAffectedOnSpell(SpellEntry const *spell) const
     if (affect_spell->SpellFamilyName != spell->SpellFamilyName)
         return false;
 
+    // Lifeforce reduces the mana cost of the next spell, never a health cost.
+    if (spellId == 52608 && op == SPELLMOD_COST && spell->powerType != POWER_MANA)
+        return false;
+
     // The last two Steady Shot entries have no family mask in the client data.
     // Include them only for the two set modifiers that explicitly cover Steady Shot.
     if (((spellId == 52684 && op == SPELLMOD_CRITICAL_CHANCE) || (spellId == 28751 && op == SPELLMOD_COST)) &&
@@ -491,10 +495,33 @@ bool SpellModifier::isAffectedOnSpell(SpellEntry const *spell) const
     if (spellId == 26114 && op == SPELLMOD_COST)
         return spell->Id == 5171 || spell->Id == 6774;
 
-    // Rift Feedback covers the next direct spell, including new Mage spells
-    // whose family flags cannot be represented in the original client mask.
+    // Rift Feedback covers direct damage aimed at one explicit unit.
+    // An area spell remains ineligible even if it happens to hit one target.
     if (spellId == 52590 && op == SPELLMOD_DAMAGE)
-        return spell->IsDirectDamageSpell() && !spell->IsChanneledSpell();
+    {
+        if (spell->IsAreaOfEffectSpell())
+            return false;
+
+        // Arcane Missiles is a single-target channel whose damage is dealt
+        // by separate periodic trigger spells.
+        if (spell->IsChanneledSpell())
+            return spell->IsFitToFamilyMask<CF_MAGE_ARCANE_MISSILES_CHANNEL>();
+
+        if (!spell->IsDirectDamageSpell())
+            return false;
+
+        for (uint32 i = 0; i < MAX_EFFECT_INDEX; ++i)
+        {
+            if (!Spells::IsDirectDamageEffect(spell->Effect[i]))
+                continue;
+
+            if ((spell->EffectImplicitTargetA[i] != TARGET_UNIT_ENEMY && spell->EffectImplicitTargetA[i] != TARGET_UNIT) ||
+                spell->EffectImplicitTargetB[i] != TARGET_NONE || spell->EffectChainTarget[i] > 1)
+                return false;
+        }
+
+        return true;
+    }
 
     if (HasOverrideAttributes(spell, affect_spell, *this))
         return true;
@@ -19624,6 +19651,16 @@ bool Player::HasInstantCastingSpellMod(SpellEntry const *spellInfo) const
 bool Player::IsAffectedBySpellmod(SpellEntry const *spellInfo, SpellModifier *mod, Spell* spell) const
 {
     if (!mod || !spellInfo)
+        return false;
+
+    // Only the owner's actual mana cast can spend the Lifeforce charge.
+    if (mod->spellId == 52608 && (!spell || spell->m_casterUnit != this || spell->IsTriggered() || spell->IsCastByItem()))
+        return false;
+
+    // Keep these set modifiers for the client. Nemesis duration, Corrupted
+    // Soul, and Doomcaller's Agony bonus are applied at their actual aura
+    // duration or damage calculation points, so they must not apply twice.
+    if (mod->spellId == 52601 || mod->spellId == 52627 || mod->spellId == 52655)
         return false;
 
     // Rift Feedback's spell modifier is retained for the client. The server

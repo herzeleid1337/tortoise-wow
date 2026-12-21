@@ -4204,6 +4204,7 @@ uint32 WorldObject::SpellCriticalDamageBonus(SpellEntry const *spellProto, uint3
     {
         if (Player* modOwner = pUnit->GetSpellModOwner())
             modOwner->ApplySpellMod(spellProto->Id, SPELLMOD_CRIT_DAMAGE_BONUS, crit_bonus, spell);
+        crit_bonus += int32(int64(crit_bonus) * pUnit->GetWarlockPetSetCritDamageBonus() / 100);
     }
 
 
