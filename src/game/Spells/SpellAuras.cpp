@@ -6789,6 +6789,17 @@ SpellAuraHolder::SpellAuraHolder(SpellEntry const* spellproto, Unit *target, Uni
 
     Unit* unitCaster = caster && caster->isType(TYPEMASK_UNIT) ? (Unit*)caster : nullptr;
 
+    // The Hurricane script exists solely to collect damage for Aviana's
+    // Torrent. Without the set it must not enter the scripted periodic
+    // damage calculation path (which performs extra random rounding).
+    if (m_auraScript && spellproto->IsFitToFamily<SPELLFAMILY_DRUID, CF_DRUID_HURRICANE>() &&
+        (!unitCaster || !unitCaster->HasAura(52341)) &&
+        spellproto->ScriptId == sScriptMgr.GetScriptId("spell_druid_hurricane_set_bonus"))
+    {
+        delete m_auraScript;
+        m_auraScript = nullptr;
+    }
+
     m_duration = m_maxDuration = spellproto->CalculateDuration(unitCaster, target, m_auraScript);
     if (m_maxDuration > 0)
     {
