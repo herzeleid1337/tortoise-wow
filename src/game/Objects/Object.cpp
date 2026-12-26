@@ -4390,7 +4390,7 @@ SpellSchoolMask WorldObject::GetMeleeDamageSchoolMask() const
     return SPELL_SCHOOL_MASK_NORMAL;
 }
 
-uint32 WorldObject::CalcArmorReducedDamage(Unit* pVictim, const uint32 damage) const
+uint32 WorldObject::CalcArmorReducedDamage(Unit* pVictim, const uint32 damage, WeaponAttackType attackType) const
 {
     uint32 newdamage = 0;
     float armor = (float)pVictim->GetArmor();
@@ -4399,7 +4399,7 @@ uint32 WorldObject::CalcArmorReducedDamage(Unit* pVictim, const uint32 damage) c
     // Ignore enemy armor by SPELL_AURA_MOD_TARGET_RESISTANCE aura
     if (pUnit)
     {
-        armor += pUnit->GetTotalAuraModifierByMiscMask(SPELL_AURA_MOD_TARGET_RESISTANCE, SPELL_SCHOOL_MASK_NORMAL);
+        armor += pUnit->GetTotalAuraModifierByMiscMask(SPELL_AURA_MOD_TARGET_RESISTANCE, SPELL_SCHOOL_MASK_NORMAL, attackType);
         armor *= std::max(0.0f, (100.0f - pUnit->GetTotalAuraModifier(SPELL_AURA_MOD_IGNORE_TARGET_ARMOR)) / 100.0f);
     }
 
@@ -4565,7 +4565,7 @@ void WorldObject::CalculateSpellDamage(SpellNonMeleeDamage* damageInfo, int32 da
     {
         // physical damage => armor
         if (damageSchoolMask & SPELL_SCHOOL_MASK_NORMAL && !(spellInfo->Custom & SPELL_CUSTOM_IGNORE_ARMOR))
-            damage = CalcArmorReducedDamage(pVictim, damage);
+            damage = CalcArmorReducedDamage(pVictim, damage, attackType);
     }
     else
         damage = 0;

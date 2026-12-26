@@ -2212,40 +2212,133 @@ bool GossipSelect_npc_tholdan_mountainheart(Player* pPlayer, Creature* pCreature
     return true;
 }
 
+namespace
+{
+    constexpr uint32 QUEST_SPIRITWALKING_III = 40346;
+    constexpr uint32 CREDIT_SPIRITWALKING_RITUAL = 60348;
+    constexpr uint32 SPELL_NATURE_CHANNELING = 13236;
+
+    class SpiritwalkingRitual final : public BasicEvent
+    {
+    public:
+        SpiritwalkingRitual(Player& player, ObjectGuid sageGuid) : m_player(player), m_sageGuid(sageGuid) {}
+
+        static SpiritwalkingRitual* Pending(Player* player)
+        {
+            for (auto const& entry : player->m_Events.GetEvents())
+            {
+                auto* ritual = dynamic_cast<SpiritwalkingRitual*>(entry.second);
+                if (ritual && ritual->m_step != Cancelled)
+                    return ritual;
+            }
+            return nullptr;
+        }
+
+        void Cancel()
+        {
+            m_step = Cancelled;
+            ScheduleAbort();
+        }
+
+        bool Execute(uint64 now, uint32) override
+        {
+            if (m_player.GetQuestStatus(QUEST_SPIRITWALKING_III) != QUEST_STATUS_INCOMPLETE)
+                return true;
+
+            Creature* npc = m_player.GetNPCIfCanInteractWith(m_sageGuid, UNIT_NPC_FLAG_QUESTGIVER);
+            if (!npc)
+                return true;
+
+            switch (m_step)
+            {
+                case FirstLine:
+                    npc->MonsterSayToPlayer(66698, &m_player);
+                    m_step = SecondLine;
+                    break;
+                case SecondLine:
+                    npc->MonsterSayToPlayer(66699, &m_player);
+                    m_step = Blessing;
+                    break;
+                case Blessing:
+                    npc->HandleEmote(EMOTE_ONESHOT_YES);
+                    npc->CastSpell(npc, 5906, true);
+                    m_step = Finish;
+                    break;
+                case Finish:
+                    npc->MonsterSayToPlayer(66700, &m_player);
+                    m_player.KilledMonsterCredit(CREDIT_SPIRITWALKING_RITUAL);
+                    return true;
+                case Cancelled:
+                    return true;
+            }
+
+            // Lines at 3 and 13 seconds, blessing at 23, credit at 26.
+            m_player.m_Events.AddEvent(this, now + (m_step == Finish ? 3 : 10) * IN_MILLISECONDS, false);
+            return false;
+        }
+
+    private:
+        enum Step { FirstLine, SecondLine, Blessing, Finish, Cancelled };
+        Step m_step = FirstLine;
+        Player& m_player;
+        ObjectGuid m_sageGuid;
+    };
+
+    void StartSpiritwalkingRitual(Player* player, Creature* npc)
+    {
+        // The channel is shared. Its cleanup must survive the initiating player's logout.
+        if (!npc->FindCurrentSpellBySpellId(SPELL_NATURE_CHANNELING))
+        {
+            npc->CastSpell(npc, SPELL_NATURE_CHANNELING, false);
+            DoAfterTime(npc, 26 * IN_MILLISECONDS, [npc]() {
+                if (npc->GetUInt32Value(UNIT_CHANNEL_SPELL) == SPELL_NATURE_CHANNELING)
+                    npc->InterruptSpell(CURRENT_CHANNELED_SPELL);
+            });
+        }
+
+        player->m_Events.AddEventAtOffset(new SpiritwalkingRitual(*player, npc->GetObjectGuid()), 3 * IN_MILLISECONDS);
+    }
+}
+
 bool QuestAccept_npc_sage_palerunner(Player* pPlayer, Creature* pQuestGiver, Quest const* pQuest)
 {
-    if (!pQuestGiver)
-        return false;
-
-    if (!pPlayer)
-        return false;
-
-    if (pQuest->GetQuestId() == 40346) // The Way of Spiritwalking III
+    if (pPlayer && pQuestGiver && pQuest->GetQuestId() == QUEST_SPIRITWALKING_III)
     {
-        pQuestGiver->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-        pQuestGiver->CastSpell(pQuestGiver, 13236, false);
+        if (auto* pending = SpiritwalkingRitual::Pending(pPlayer))
+            pending->Cancel();
 
-        DoAfterTime(pPlayer, 3 * IN_MILLISECONDS, [player = pPlayer, npc = pQuestGiver]() {
-            npc->MonsterSayToPlayer(66698, player);
-            });
-        DoAfterTime(pPlayer, 13 * IN_MILLISECONDS, [player = pPlayer, npc = pQuestGiver]() {
-            npc->MonsterSayToPlayer(66699, player);
-            });
-        DoAfterTime(pPlayer, 23 * IN_MILLISECONDS, [player = pPlayer, npc = pQuestGiver]() {
-            npc->HandleEmote(EMOTE_ONESHOT_YES);
-            npc->CastSpell(npc, 5906, false);
-            });
-        DoAfterTime(pPlayer, 26 * IN_MILLISECONDS, [player = pPlayer, npc = pQuestGiver]() {
-                npc->MonsterSayToPlayer(66700, player);
-                if (CreatureInfo const* dummy_bunny = sObjectMgr.GetCreatureTemplate(60348))
-                    player->KilledMonster(dummy_bunny, ObjectGuid());
-                npc->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-                npc->InterruptNonMeleeSpells(true);
-                return true;
-            });
+        StartSpiritwalkingRitual(pPlayer, pQuestGiver);
     }
 
     return false;
+}
+
+bool GossipHello_npc_sage_palerunner(Player* player, Creature* npc)
+{
+    if (player->GetQuestStatus(QUEST_SPIRITWALKING_III) != QUEST_STATUS_INCOMPLETE || SpiritwalkingRitual::Pending(player))
+        return false;
+
+    // The sage only has the questgiver flag, so SendPreparedGossip would hide the retry option.
+    player->PrepareQuestMenu(npc->GetGUID());
+    player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, "Let's start the ritual again.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+    player->SEND_GOSSIP_MENU(player->GetGossipTextId(npc->GetDefaultGossipMenuId(), npc), npc->GetGUID());
+    return true;
+}
+
+bool GossipSelect_npc_sage_palerunner(Player* player, Creature* npc, uint32 sender, uint32 action)
+{
+    if (sender != GOSSIP_SENDER_MAIN || action != GOSSIP_ACTION_INFO_DEF + 1)
+    {
+        // ScriptMgr clears the menu before dispatching a selection from the database.
+        player->PrepareGossipMenu(npc, npc->GetDefaultGossipMenuId());
+        return false;
+    }
+
+    player->CLOSE_GOSSIP_MENU();
+    if (player->GetQuestStatus(QUEST_SPIRITWALKING_III) == QUEST_STATUS_INCOMPLETE && !SpiritwalkingRitual::Pending(player))
+        StartSpiritwalkingRitual(player, npc);
+
+    return true;
 }
 
 bool GossipHello_npc_ancestor_of_wisdom(Player* pPlayer, Creature* pCreature)
@@ -2268,22 +2361,6 @@ bool GossipSelect_npc_ancestor_of_wisdom(Player* pPlayer, Creature* pCreature, u
         if (CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(60349))
             pPlayer->KilledMonster(cInfo, ObjectGuid());
     }
-    return true;
-}
-
-bool QuestRewarded_npc_ancestor_of_wisdom(Player* pPlayer, Creature* pCreature, Quest const* pQuest)
-{
-    enum spells
-    {
-        QUEST_WAY_OF_SPIRITWALKING_5 = 40348,
-        SPELL_SPIRITWALKING = 47262
-    };
-
-    Quest const* quest = sObjectMgr.GetQuestTemplate(QUEST_WAY_OF_SPIRITWALKING_5);
-
-    if (pQuest == quest)
-        pPlayer->LearnSpell(SPELL_SPIRITWALKING, false);
-
     return true;
 }
 
@@ -2333,30 +2410,93 @@ bool GossipSelect_npc_ancestor_of_humility(Player* pPlayer, Creature* pCreature,
     return true;
 }
 
-bool QuestAccept_npc_bombay(Player* pPlayer, Creature* pQuestGiver, Quest const* pQuest)
+namespace
 {
-    if (!pQuestGiver)
-        return false;
+    constexpr uint32 QUEST_WITCH_DOCTOR_III = 40351;
+    constexpr uint32 CREDIT_BOMBAY_SERUM = 60352;
 
-    if (!pPlayer)
-        return false;
-
-    if (pQuest->GetQuestId() == 40351) // The Way Of The Witch Doctor III
+    class BombaySerumEvent final : public BasicEvent
     {
-        pQuestGiver->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-        pQuestGiver->CastSpell(pQuestGiver, 13236, false);
+    public:
+        BombaySerumEvent(Player& player, ObjectGuid guid) : m_player(player), m_bombayGuid(guid) {}
 
-        DoAfterTime(pPlayer, 10 * IN_MILLISECONDS, [player = pPlayer, npc = pQuestGiver]() {
+        static BombaySerumEvent* Pending(Player* player)
+        {
+            auto const& events = player->m_Events.GetEvents();
+            for (auto it = events.rbegin(); it != events.rend(); ++it)
+                if (auto* event = dynamic_cast<BombaySerumEvent*>(it->second))
+                    return event;
+
+            return nullptr;
+        }
+
+        bool Execute(uint64, uint32) override
+        {
+            if (m_player.GetQuestStatus(QUEST_WITCH_DOCTOR_III) != QUEST_STATUS_INCOMPLETE)
+                return true;
+
+            Creature* npc = m_player.GetNPCIfCanInteractWith(m_bombayGuid, UNIT_NPC_FLAG_QUESTGIVER);
+            if (!npc)
+                return true;
+
             npc->HandleEmote(EMOTE_ONESHOT_YES);
             npc->CastSpell(npc, 5906, false);
-            npc->MonsterSayToPlayer(66702, player);
-            player->CompleteQuest(40351);
-            npc->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+            npc->MonsterSayToPlayer(66702, &m_player);
+            m_player.KilledMonsterCredit(CREDIT_BOMBAY_SERUM);
             return true;
-            });
+        }
+
+    private:
+        Player& m_player;
+        ObjectGuid m_bombayGuid;
+    };
+
+    void StartBombaySerum(Player* player, Creature* npc)
+    {
+        npc->CastSpell(npc, 13236, false);
+        player->m_Events.AddEventAtOffset(new BombaySerumEvent(*player, npc->GetObjectGuid()), 10 * IN_MILLISECONDS);
+    }
+}
+
+bool QuestAccept_npc_bombay(Player* pPlayer, Creature* pQuestGiver, Quest const* pQuest)
+{
+    if (pPlayer && pQuestGiver && pQuest->GetQuestId() == QUEST_WITCH_DOCTOR_III)
+    {
+        // Abandoning and accepting again starts a fresh ten-second wait.
+        if (auto* pending = BombaySerumEvent::Pending(pPlayer))
+            pending->ScheduleAbort();
+
+        StartBombaySerum(pPlayer, pQuestGiver);
     }
 
     return false;
+}
+
+bool GossipHello_npc_bombay(Player* player, Creature* npc)
+{
+    if (player->GetQuestStatus(QUEST_WITCH_DOCTOR_III) != QUEST_STATUS_INCOMPLETE || BombaySerumEvent::Pending(player))
+        return false;
+
+    player->PrepareGossipMenu(npc, npc->GetDefaultGossipMenuId());
+    player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, "Please start preparing the serum again.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+    player->SendPreparedGossip(npc);
+    return true;
+}
+
+bool GossipSelect_npc_bombay(Player* player, Creature* npc, uint32 sender, uint32 action)
+{
+    if (sender != GOSSIP_SENDER_MAIN || action != GOSSIP_ACTION_INFO_DEF + 1)
+    {
+        // ScriptMgr clears the menu before dispatching a selection from the database.
+        player->PrepareGossipMenu(npc, npc->GetDefaultGossipMenuId());
+        return false;
+    }
+
+    player->CLOSE_GOSSIP_MENU();
+    if (player->GetQuestStatus(QUEST_WITCH_DOCTOR_III) == QUEST_STATUS_INCOMPLETE && !BombaySerumEvent::Pending(player))
+        StartBombaySerum(player, npc);
+
+    return true;
 }
 
 bool GossipHello_npc_nribbi(Player* pPlayer, Creature* pCreature)
@@ -2394,7 +2534,6 @@ bool QuestRewarded_npc_nribbi(Player* pPlayer, Creature* pQuestGiver, Quest cons
     if (pQuest->GetQuestId() == 40353) // The Way Of The Witch Doctor V
     {
         pQuestGiver->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_SPAWNING);
-        pPlayer->LearnSpell(45504, false);
 
         DoAfterTime(pPlayer, 7 * IN_MILLISECONDS, [player = pPlayer, npc = pQuestGiver]() {
             npc->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
@@ -3555,11 +3694,14 @@ bool GossipSelect_npc_ancient_spirit_wolf(Player* pPlayer, Creature* pCreature, 
             });
     }
 
-    if (uiAction == GOSSIP_ACTION_INFO_DEF + 3)
+    if (uiAction == GOSSIP_ACTION_INFO_DEF + 3 && pPlayer->GetQuestStatus(40534) == QUEST_STATUS_INCOMPLETE &&
+        !pCreature->IsInCombat() && !(pCreature->GetTemporaryFactionFlags() & TEMPFACTION_RESTORE_COMBAT_STOP))
     {
+        pCreature->SetHealth(pCreature->GetMaxHealth());
         pCreature->SetFactionTemporary(14, TEMPFACTION_RESTORE_COMBAT_STOP);
         pCreature->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SPAWNING);
         pCreature->HandleEmote(EMOTE_ONESHOT_ATTACK1H);
+        pCreature->AI()->AttackStart(pPlayer);
     }
 
     pPlayer->CLOSE_GOSSIP_MENU();
@@ -3570,38 +3712,38 @@ struct npc_ancient_spirit_wolfAI : public ScriptedAI
 {
     npc_ancient_spirit_wolfAI(Creature* c) : ScriptedAI(c) { Reset(); }
 
-    void Reset() { }
-    void UpdateAI(const uint32 diff)
+    void Reset() override
     {
-        if (m_creature->GetHealthPercent() < 10)
-        {
-            m_creature->CombatStop(true);
-            m_creature->ClearInCombat();
-            m_creature->SetFactionTemplateId(35);
-        }
-        if (!m_creature->SelectHostileTarget() || !m_creature->GetVictim()) return;
-        DoMeleeAttackIfReady();
+        m_creature->SetInvincibilityHpThreshold(1);
+        m_creature->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SPAWNING);
     }
-    void JustDied(Unit*) override { }
-    void EnterCombat() { }
 
-    void OnCombatStop()
+    void OnCombatStop() override
     {
         m_creature->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SPAWNING);
-
-        ThreatList const& tList = m_creature->GetThreatManager().getThreatList();
-        for (ThreatList::const_iterator i = tList.begin(); i != tList.end(); ++i)
-        {
-            Unit* pUnit = m_creature->GetMap()->GetUnit((*i)->getUnitGuid());
-            if (pUnit && (pUnit->GetTypeId() == TYPEID_PLAYER))
-            {
-                if (CreatureInfo const* cInfo = sObjectMgr.GetCreatureTemplate(60380))
-                    pUnit->ToPlayer()->KilledMonster(cInfo, ObjectGuid());
-            }
-        }
     }
 
-    void JustRespawned() { Reset(); }
+    void UpdateAI(uint32 diff) override
+    {
+        if (m_creature->IsInCombat() && m_creature->GetHealthPercent() < 10.0f)
+        {
+            if (CreatureInfo const* credit = sObjectMgr.GetCreatureTemplate(60380))
+            {
+                for (auto const* ref : m_creature->GetThreatManager().getThreatList())
+                {
+                    Unit* unit = m_creature->GetMap()->GetUnit(ref->getUnitGuid());
+                    Player* player = unit ? unit->GetAffectingPlayer() : nullptr;
+                    if (player && player->GetQuestStatus(40534) == QUEST_STATUS_INCOMPLETE && player->IsAtGroupRewardDistance(m_creature))
+                        player->KilledMonster(credit, ObjectGuid());
+                }
+            }
+
+            EnterEvadeMode();
+            return;
+        }
+
+        ScriptedAI::UpdateAI(diff);
+    }
 };
 
 CreatureAI* GetAI_npc_ancient_spirit_wolf(Creature* _Creature) { return new npc_ancient_spirit_wolfAI(_Creature); }
@@ -9124,6 +9266,8 @@ void AddSC_random_scripts_3()
     newscript = new Script;
     newscript->Name = "npc_bombay";
     newscript->pQuestAcceptNPC = &QuestAccept_npc_bombay;
+    newscript->pGossipHello = &GossipHello_npc_bombay;
+    newscript->pGossipSelect = &GossipSelect_npc_bombay;
     newscript->RegisterSelf();
 
     newscript = new Script;
@@ -9142,12 +9286,13 @@ void AddSC_random_scripts_3()
     newscript->Name = "npc_ancestor_of_wisdom";
     newscript->pGossipHello = &GossipHello_npc_ancestor_of_wisdom;
     newscript->pGossipSelect = &GossipSelect_npc_ancestor_of_wisdom;
-    newscript->pQuestRewardedNPC = &QuestRewarded_npc_ancestor_of_wisdom;
     newscript->RegisterSelf();
 
     newscript = new Script;
     newscript->Name = "npc_sage_palerunner";
     newscript->pQuestAcceptNPC = &QuestAccept_npc_sage_palerunner;
+    newscript->pGossipHello = &GossipHello_npc_sage_palerunner;
+    newscript->pGossipSelect = &GossipSelect_npc_sage_palerunner;
     newscript->RegisterSelf();
 
     newscript = new Script;

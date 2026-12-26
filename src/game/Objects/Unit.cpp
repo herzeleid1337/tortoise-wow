@@ -1543,7 +1543,7 @@ void Unit::CalculateMeleeDamage(Unit* pVictim, uint32 damage, CalcDamageInfo *da
         if(subDamage->damageSchoolMask == SPELL_SCHOOL_MASK_NORMAL)
         {
             damageInfo->cleanDamage += subDamage->damage;
-            subDamage->damage = CalcArmorReducedDamage(damageInfo->target, subDamage->damage);
+            subDamage->damage = CalcArmorReducedDamage(damageInfo->target, subDamage->damage, damageInfo->attackType);
             damageInfo->cleanDamage -= subDamage->damage;
         }
 
@@ -3436,14 +3436,32 @@ int32 Unit::GetTotalAuraModifier(AuraType auratype) const
     return modifier;
 }
 
-int32 Unit::GetTotalAuraRangeModifier(AuraType auratype) const
+// Master of Arms passives stay learned across weapon swaps. Check the usable main hand on demand.
+static bool HasMasterOfArmsWeapon(Unit const& unit, SpellEntry const* spellProto)
+{
+    Player const* player = unit.ToPlayer();
+    Item const* weapon = player ? player->GetWeaponForAttack(BASE_ATTACK, true, true) : nullptr;
+    return weapon && weapon->GetProto()->InventoryType == INVTYPE_2HWEAPON && weapon->IsFitToSpellRequirements(spellProto);
+}
+
+int32 Unit::GetTotalAuraRangeModifier(AuraType auratype, int32* polearmBonus) const
 {
     int32 modifier = 0;
+    if (polearmBonus)
+        *polearmBonus = 0;
 
     AuraList const& mTotalAuraList = GetAurasByType(auratype);
     for (const auto& i : mTotalAuraList)
     {
         SpellEntry const* spellProto = i->GetSpellProto();
+        // Polearm Master is counted once in melee reach, never in the spell range checks.
+        if (spellProto->Id >= 51650 && spellProto->Id <= 51654)
+        {
+            if (polearmBonus && HasMasterOfArmsWeapon(*this, spellProto))
+                *polearmBonus += i->GetModifier()->m_amount;
+            continue;
+        }
+
         if (GetTypeId() == TYPEID_PLAYER && spellProto->EquippedItemClass == ITEM_CLASS_WEAPON)
         {
             Player const* player = static_cast<Player const*>(this);
@@ -3506,7 +3524,7 @@ int32 Unit::GetMaxNegativeAuraModifier(AuraType auratype) const
     return modifier;
 }
 
-int32 Unit::GetTotalAuraModifierByMiscMask(AuraType auratype, uint32 misc_mask) const
+int32 Unit::GetTotalAuraModifierByMiscMask(AuraType auratype, uint32 misc_mask, WeaponAttackType attackType) const
 {
     if (!misc_mask)
         return 0;
@@ -3517,8 +3535,15 @@ int32 Unit::GetTotalAuraModifierByMiscMask(AuraType auratype, uint32 misc_mask) 
     for (const auto& i : mTotalAuraList)
     {
         Modifier* mod = i->GetModifier();
-        if (mod->m_miscvalue & misc_mask)
-            modifier += mod->m_amount;
+        if (!(mod->m_miscvalue & misc_mask))
+            continue;
+
+        // Mace Master applies only to attacks made with the two-handed mace.
+        if (auratype == SPELL_AURA_MOD_TARGET_RESISTANCE && i->GetId() >= 51645 && i->GetId() <= 51649 &&
+            (attackType != BASE_ATTACK || !HasMasterOfArmsWeapon(*this, i->GetSpellProto())))
+            continue;
+
+        modifier += mod->m_amount;
     }
     return modifier;
 }
@@ -11193,11 +11218,15 @@ float Unit::GetCombatReach(Unit const* pVictim, bool ability, float flat_mod) co
         : 0.0f;
 
     float reach = GetCombatReach(true) + victimReach + flat_mod;
-    reach += GetTotalAuraRangeModifier(SPELL_AURA_MOD_ATTACK_AND_SPELL_RANGE) / 1000.0f;
+    int32 polearmBonus = 0;
+    reach += GetTotalAuraRangeModifier(SPELL_AURA_MOD_ATTACK_AND_SPELL_RANGE, &polearmBonus) / 1000.0f;
 
     reach += BASE_MELEERANGE_OFFSET;
     if (reach < ATTACK_DISTANCE)
         reach = ATTACK_DISTANCE;
+
+    // Apply the full Polearm Master bonus even when the target has a small combat reach.
+    reach += polearmBonus / 1000.0f;
 
     // Melee leeway mechanic.
     // When both player and target has > 70% of normal runspeed, and are moving,
